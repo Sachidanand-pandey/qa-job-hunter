@@ -11,7 +11,7 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from qa_job_hunter.models import JobCategory, JobListing  # noqa: E402
+from qa_job_hunter.models import JobCategory, JobListing, build_dedup_key  # noqa: E402
 from qa_job_hunter.pitch_builder import CandidateProfile  # noqa: E402
 from qa_job_hunter.reports import (  # noqa: E402
     export_csv_report,
@@ -87,6 +87,10 @@ class TestStorageAndReports(unittest.TestCase):
                 _sample_listing("r1", JobCategory.REMOTE, [], []),
                 _sample_listing("i1", JobCategory.INDIA, ["hr@bangalore.in"], ["+919876543210"]),
             ]
+            jobs[1].company = "RemoteOnlyCorp"
+            jobs[1].title = "Remote QA Engineer"
+            jobs[2].company = "BangaloreSoft"
+            jobs[2].title = "India SDET"
             xlsx_path = export_excel_report(
                 jobs,
                 tmp_dir / "report.xlsx",
@@ -140,6 +144,16 @@ class TestStorageAndReports(unittest.TestCase):
             self.assertIn("📋 Copy HR Mail", all_buttons)
             self.assertIn("💬 Send WhatsApp", all_buttons)
             self.assertTrue(any('<pre><code class="language-text">' in p.text for p in button_payloads))
+
+            combined_payloads_text = "\n".join(p.text for p in payloads)
+            self.assertEqual(combined_payloads_text.count("talent@nordic.de"), 1)
+            self.assertEqual(combined_payloads_text.count("hr@bangalore.in"), 1)
+            self.assertEqual(combined_payloads_text.count("RemoteOnlyCorp"), 1)
+            self.assertNotIn("Find HR on LinkedIn", combined_payloads_text)
+
+            key_a = build_dedup_key("Siftstack", "Senior QA Automation Engineer", "India", "https://a.com")
+            key_b = build_dedup_key("Siftstack", "Senior QA Automation Engineer", "Remote, India", "https://b.com")
+            self.assertEqual(key_a, key_b)
 
     def test_legacy_db_migrates_cleanly(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

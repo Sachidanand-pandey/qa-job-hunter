@@ -91,8 +91,8 @@ class TestPitchBuilder(unittest.TestCase):
         self.assertIn("📋 Copy HR Mail", button_texts)
         self.assertIn("💬 Send WhatsApp", button_texts)
         self.assertIn("📋 Copy HR No", button_texts)
-        self.assertIn("🔗 Apply Job", button_texts)
-        self.assertIn("🔍 Find HR on LinkedIn", button_texts)
+        self.assertIn("🔗 Apply / View Full Job", button_texts)
+        self.assertNotIn("🔍 Find HR on LinkedIn", button_texts)
         self.assertIn("Immediate Joiner", qs["su"][0])
         self.assertIn("Immediate Joiner", qs["body"][0])
 
@@ -116,6 +116,10 @@ class TestPitchBuilder(unittest.TestCase):
         subj_bank, body_bank = build_email_content(banking_job, profile)
         subj_cyp, body_cyp = build_email_content(cypress_job, profile)
 
+        self.assertEqual(len(body_bank.splitlines()), 6)
+        self.assertEqual(len(body_cyp.splitlines()), 6)
+        self.assertLessEqual(len(body_bank), 750)
+        self.assertLessEqual(len(body_cyp), 750)
         self.assertNotEqual(subj_bank, subj_cyp)
         self.assertNotEqual(body_bank, body_cyp)
         self.assertIn("NatWest", body_bank)
@@ -129,8 +133,9 @@ class TestPitchBuilder(unittest.TestCase):
         manual_job.skills = ["Manual/Regression", "JIRA/ALM"]
         manual_job.description = "3-5 years manual functional, exploratory, UAT, smoke and sanity testing."
         subj_manual, body_manual = build_email_content(manual_job, profile)
+        self.assertEqual(len(body_manual.splitlines()), 6)
         self.assertIn("Immediate Joiner", subj_manual)
-        self.assertIn("manual and functional QA", body_manual)
+        self.assertIn("manual, functional", body_manual)
 
 
 if __name__ == "__main__":

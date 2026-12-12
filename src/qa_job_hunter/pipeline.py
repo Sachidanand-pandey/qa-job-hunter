@@ -113,6 +113,7 @@ async def run_pipeline(
         total_raw = 0
         errors: list[str] = []
         deduped_matches: dict[str, JobListing] = {}
+        seen_urls: set[str] = set()
 
         for collector, res in zip(collectors, raw_results):
             if isinstance(res, BaseException):
@@ -179,9 +180,14 @@ async def run_pipeline(
                     score=score,
                 )
 
+                norm_url = (raw.apply_url or raw.source_url or "").strip().lower().rstrip("/")
                 existing = deduped_matches.get(key)
+                if existing is None and norm_url and norm_url in seen_urls:
+                    continue
                 if existing is None or listing.score > existing.score:
                     deduped_matches[key] = listing
+                    if norm_url:
+                        seen_urls.add(norm_url)
 
         matched_list = sorted(deduped_matches.values(), key=lambda j: j.score, reverse=True)
 

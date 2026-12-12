@@ -258,12 +258,6 @@ def is_qa_automation_role(title: str, description_text: str, tags: list[str] | N
             )
         return True
 
-    # Fallback when title is generic ("Software Engineer") but body clearly targets QA/SDET/Test Engineer.
-    if re.search(
-        r"(?i)\b(?:sdet|test\s+automation\s+engineer|qa\s+automation\s+engineer|software\s+test\s+engineer)\b",
-        description_text,
-    ):
-        return True
     return False
 
 

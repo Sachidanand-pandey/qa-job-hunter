@@ -126,9 +126,11 @@ def build_dedup_key(company: str, title: str, location: str, apply_url: str) -> 
     norm_company = _normalize_token(company)
     norm_title = _normalize_token(title)
     norm_loc = _normalize_token(location)
-    if norm_company and norm_title:
-        # Collapse minor location variants while keeping distinct job sites separated.
-        base = f"{norm_company}|{norm_title}|{norm_loc[:40]}"
+    generic_company = norm_company in {"", "company", "see telegram post", "company see post"}
+    if not generic_company and norm_title:
+        base = f"{norm_company}|{norm_title}"
+    elif norm_title and norm_loc:
+        base = f"{norm_title}|{norm_loc[:40]}"
     else:
         base = apply_url.strip().lower()
     return hashlib.sha256(base.encode("utf-8")).hexdigest()[:24]

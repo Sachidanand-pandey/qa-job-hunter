@@ -27,7 +27,6 @@ It scans free public job APIs & company ATS boards, extracts any publicly posted
 - **Greenhouse, Lever & Ashby Public ATS Boards** (direct company career pages configured in `config/sources.json`)
 - **Hacker News Who Is Hiring (Algolia API)** (high-signal comments often including direct hiring emails)
 - **Remotive**, **Jobicy**, **RemoteOK**, **Himalayas**, & **Working Nomads** (Remote QA, Manual, Test Engineer & Freelance roles)
-- **1-Tap `🔍 Find HR on LinkedIn`** button on job cards (opens LinkedIn People Search for Recruiters/HR at that company inside your logged-in LinkedIn session without bot scraping)
 - **Public RSS Feeds** (e.g., WeWorkRemotely) & optional **Public Telegram Job Channels** (`t.me/s/<channel>` configured in `config/sources.json`)
 
 ### Optional Free-Tier API Keys (for Even Broader India / Naukri / LinkedIn / Google Jobs Coverage)

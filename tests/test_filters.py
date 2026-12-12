@@ -40,6 +40,12 @@ class TestFilters(unittest.TestCase):
         self.assertFalse(
             is_qa_automation_role("Manufacturing Quality Engineer", "CNC welding inspection")
         )
+        self.assertFalse(
+            is_qa_automation_role(
+                "Senior React Full-stack Developer",
+                "Collaborate closely with QA automation engineers and SDETs on React apps.",
+            )
+        )
 
     def test_experience_matching_3_to_5_years(self) -> None:
         self.assertTrue(analyze_experience("QA Automation", "Need 3-5 years in Selenium").matched)

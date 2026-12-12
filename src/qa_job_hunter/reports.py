@@ -18,7 +18,6 @@ from qa_job_hunter.pitch_builder import (
     CandidateProfile,
     build_email_content,
     build_job_inline_keyboard,
-    build_linkedin_hr_search_url,
 )
 from qa_job_hunter.telegram_client import TelegramMessage
 
@@ -317,14 +316,8 @@ def _format_job_card_html(
     lines.append(f"   📧 <b>HR Mail:</b> {hr_mail}")
     lines.append(f"   📝 <b>Description:</b> {desc_snippet}")
 
-    links: list[str] = []
     if apply_url:
-        links.append(f'<a href="{apply_url}">Apply / View Full Job</a> ({html.escape(job.source)})')
-    li_url = build_linkedin_hr_search_url(job.company)
-    if li_url:
-        links.append(f'<a href="{html.escape(li_url, quote=True)}">🔍 Find HR on LinkedIn</a>')
-    if links:
-        lines.append("   🔗 " + " | ".join(links))
+        lines.append(f'   🔗 <a href="{apply_url}">Apply / View Full Job</a> ({html.escape(job.source)})')
     return "\n".join(lines)
 
 
@@ -521,19 +514,20 @@ def format_telegram_payloads(
     payloads: list[TelegramMessage] = [TelegramMessage(text=header)]
 
     hr_groups = _group_jobs_by_hr(jobs)
+    shown_keys: set[str] = set()
     if hr_groups:
         payloads.append(
             TelegramMessage(
                 text=(
                     f"📇 <b>HR-WISE JOBS WITH DIRECT CONTACTS ({len(contact_jobs)} jobs)</b>\n"
-                    "<i>Tap <b>✉️ Send Gmail</b> or <b>💬 Send WhatsApp</b> below any job to open a pre-written application (attach your resume manually before sending).</i>"
+                    "<i>Tap <b>Copy</b> on the email box or use <b>✉️ Send Gmail</b> / <b>💬 Send WhatsApp</b> below.</i>"
                 )
             )
         )
         card_count = 0
         for hr_label, hr_job_list in hr_groups:
             for idx, job in enumerate(hr_job_list, start=1):
-                if card_count < 15:
+                if card_count < 15 and job.dedup_key not in shown_keys:
                     card_text = format_hr_card_with_preview(
                         idx,
                         job,
@@ -547,36 +541,35 @@ def format_telegram_payloads(
                             inline_keyboard=build_job_inline_keyboard(job, profile),
                         )
                     )
+                    shown_keys.add(job.dedup_key)
                     card_count += 1
 
     text_blocks: list[str] = []
     sections = [
-        ("💼 <b>FREELANCE / CONTRACT QA AUTOMATION</b>", freelance_jobs),
-        ("✈️ <b>FOREIGN ONSITE + VISA SPONSORSHIP</b>", visa_jobs),
-        ("🌍 <b>REMOTE QA AUTOMATION</b>", remote_jobs),
-        ("🇮🇳 <b>INDIA QA AUTOMATION</b>", india_jobs),
+        ("💼 <b>FREELANCE / CONTRACT QA</b>", [j for j in freelance_jobs if j.dedup_key not in shown_keys]),
+        ("✈️ <b>FOREIGN ONSITE + VISA SPONSORSHIP</b>", [j for j in visa_jobs if j.dedup_key not in shown_keys]),
+        ("🌍 <b>REMOTE QA</b>", [j for j in remote_jobs if j.dedup_key not in shown_keys]),
+        ("🇮🇳 <b>INDIA QA</b>", [j for j in india_jobs if j.dedup_key not in shown_keys]),
     ]
     for section_title, section_jobs in sections:
         if not section_jobs:
-            text_blocks.append(f"{section_title}\n<i>No matching openings in this batch.</i>")
             continue
         text_blocks.append(
-            f"{section_title} (showing {min(len(section_jobs), max_per_category)} of {len(section_jobs)})"
+            f"{section_title} ({min(len(section_jobs), max_per_category)} of {len(section_jobs)})"
         )
         for idx, job in enumerate(section_jobs[:max_per_category], start=1):
+            shown_keys.add(job.dedup_key)
             card_html = _format_job_card_html(idx, job, exp_window=exp_window)
-            # Include a collapsed copyable tailored email draft for non-HR jobs too.
-            if not job.has_hr_contact:
-                subj, body = build_email_content(job, profile)
-                compact_draft = f"Subject: {subj}\n\n{body}"
-                if len(compact_draft) > 850:
-                    compact_draft = compact_draft[:850].rstrip() + "..."
-                card_html += (
-                    "\n<blockquote expandable>"
-                    '<pre><code class="language-text">'
-                    f"{html.escape(compact_draft)}"
-                    "</code></pre></blockquote>"
-                )
+            subj, body = build_email_content(job, profile)
+            compact_draft = f"Subject: {subj}\n\n{body}"
+            if len(compact_draft) > 1200:
+                compact_draft = compact_draft[:1200].rstrip() + "..."
+            card_html += (
+                "\n<blockquote expandable>"
+                '<pre><code class="language-text">'
+                f"{html.escape(compact_draft)}"
+                "</code></pre></blockquote>"
+            )
             text_blocks.append(card_html)
 
     if not jobs:
