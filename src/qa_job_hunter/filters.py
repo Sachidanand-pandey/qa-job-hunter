@@ -108,10 +108,14 @@ POSITIVE_VISA_RE = re.compile(
 
 INDIA_CITIES_RE = re.compile(
     r"(?i)\b(?:"
-    r"india|bengaluru|bangalore|hyderabad|pune|chennai|mumbai|navi\s+mumbai|thane|"
-    r"noida|greater\s+noida|gurugram|gurgaon|delhi|new\s+delhi|delhi\s+ncr|"
-    r"kolkata|ahmedabad|kochi|cochin|trivandrum|thiruvananthapuram|indore|"
-    r"jaipur|chandigarh|mohali|coimbatore|vadodara|bhubaneswar|nagpur|mysuru|mysore"
+    r"india|pan[\s\-]?india|"
+    r"karnataka|maharashtra|telangana|tamil\s+nadu|andhra\s+pradesh|"
+    r"uttar\s+pradesh|haryana|gujarat|kerala|west\s+bengal|rajasthan|madhya\s+pradesh|punjab|odisha|"
+    r"bengaluru|bangalore|hyderabad|pune|chennai|mumbai|navi\s+mumbai|thane|"
+    r"noida|greater\s+noida|gurugram|gurgaon|delhi|new\s+delhi|delhi\s+ncr|faridabad|ghaziabad|"
+    r"kolkata|ahmedabad|kochi|cochin|trivandrum|thiruvananthapuram|indore|lucknow|surat|"
+    r"jaipur|chandigarh|mohali|coimbatore|vadodara|bhubaneswar|nagpur|mysuru|mysore|"
+    r"visakhapatnam|vishakhapatnam|vizag|mangalore|mangaluru|nashik|vijayawada|guwahati|dehradun"
     r")\b"
 )
 

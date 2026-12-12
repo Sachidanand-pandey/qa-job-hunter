@@ -40,6 +40,9 @@ def build_collectors(config: AppConfig) -> list[BaseCollector]:
             greenhouse_boards=config.greenhouse_boards,
             lever_boards=config.lever_boards,
             ashby_boards=config.ashby_boards,
+            workable_boards=config.workable_boards,
+            smartrecruiters_boards=config.smartrecruiters_boards,
+            recruitee_boards=config.recruitee_boards,
         ),
         RSSFeedsCollector(config.rss_feeds),
     ]

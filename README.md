@@ -21,13 +21,13 @@ It scans free public job APIs & company ATS boards, extracts any publicly posted
 
 ## Free Data Sources Included Out of the Box (Zero API Keys Required)
 
-- Matches **3–5 years** QA roles (**QA Automation, SDET, Manual Testing, Software Test Engineer, QA Engineer**) across **Freelance / Contract**, **India**, **Remote**, and **Visa-Sponsored Onsite**
+- Matches **3–5 years** QA roles (**QA Automation, SDET, Manual Testing, Software Test Engineer, QA Engineer**) across **Freelance / Contract**, **India (all major cities, states & Pan-India)**, **Remote**, and **Visa-Sponsored Onsite**
 - Automatically filters out visa-sponsored / EU postings that require non-English/non-Hindi fluency (e.g., mandatory German C1 or Dutch) while keeping English-friendly roles (`SPOKEN_LANGUAGES=english,hindi` in `.env`)
 - **Arbeitnow API** & **Landing.jobs API** (EU/international relocation & visa-sponsored roles)
-- **Greenhouse, Lever & Ashby Public ATS Boards** (direct company career pages configured in `config/sources.json`)
-- **Hacker News Who Is Hiring (Algolia API)** (high-signal comments often including direct hiring emails)
-- **Remotive**, **Jobicy**, **RemoteOK**, **Himalayas**, & **Working Nomads** (Remote QA, Manual, Test Engineer & Freelance roles)
-- **Public RSS Feeds** (e.g., WeWorkRemotely) & optional **Public Telegram Job Channels** (`t.me/s/<channel>` configured in `config/sources.json`)
+- **Greenhouse, Lever, Ashby, Workable, SmartRecruiters & Recruitee Public ATS Boards** (hidden direct-company career portals including India-hiring boards in `config/sources.json`, tagged `Hidden Direct ATS`)
+- **Hacker News Who Is Hiring (Algolia API)** (high-signal hidden founder/team comments often including direct hiring emails)
+- **Remotive**, **Jobicy (incl. India geo)**, **RemoteOK**, **Himalayas (incl. India/QA & RSS)**, & **Working Nomads** (Remote QA, Manual, Test Engineer & Freelance roles)
+- **Public RSS Feeds** (WeWorkRemotely, Startup.jobs Engineering/Remote, Himalayas RSS) & optional **Public Telegram Job Channels** (`t.me/s/<channel>` configured in `config/sources.json`)
 
 ### Optional Free-Tier API Keys (for Even Broader India / Naukri / LinkedIn / Google Jobs Coverage)
 If you want aggregated listings from LinkedIn, Naukri, Indeed, and Google Jobs too, you can optionally paste free-tier keys into `.env`:

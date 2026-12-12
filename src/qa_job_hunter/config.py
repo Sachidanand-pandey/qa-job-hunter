@@ -111,6 +111,9 @@ class AppConfig:
     greenhouse_boards: list[str] = field(default_factory=list)
     lever_boards: list[str] = field(default_factory=list)
     ashby_boards: list[str] = field(default_factory=list)
+    workable_boards: list[str] = field(default_factory=list)
+    smartrecruiters_boards: list[str] = field(default_factory=list)
+    recruitee_boards: list[str] = field(default_factory=list)
     rss_feeds: list[RSSFeedConfig] = field(default_factory=list)
     public_telegram_channels: list[str] = field(default_factory=list)
     search_queries: dict[str, list[str]] = field(default_factory=dict)
@@ -195,6 +198,9 @@ def load_config(project_root: Path | None = None, env_file: Path | None = None) 
         greenhouse_boards=list(sources_data.get("greenhouse_boards", [])),
         lever_boards=list(sources_data.get("lever_boards", [])),
         ashby_boards=list(sources_data.get("ashby_boards", [])),
+        workable_boards=list(sources_data.get("workable_boards", [])),
+        smartrecruiters_boards=list(sources_data.get("smartrecruiters_boards", [])),
+        recruitee_boards=list(sources_data.get("recruitee_boards", [])),
         rss_feeds=rss_feeds,
         public_telegram_channels=list(sources_data.get("public_telegram_channels", [])),
         search_queries=dict(sources_data.get("search_queries", {})),

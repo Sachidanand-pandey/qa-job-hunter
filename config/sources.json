@@ -11,7 +11,9 @@
     "inmobi",
     "onetrust",
     "twilio",
-    "sumup"
+    "sumup",
+    "capco",
+    "legion"
   ],
   "lever_boards": [
     "palantir",
@@ -26,7 +28,25 @@
     "uptimeai",
     "certifyos",
     "linear",
-    "deel"
+    "deel",
+    "emergentlabs"
+  ],
+  "workable_boards": [
+    "virallens",
+    "mercari",
+    "talent-worx",
+    "codework"
+  ],
+  "smartrecruiters_boards": [
+    "increasingly",
+    "necsoftware",
+    "customsoft",
+    "eurofins"
+  ],
+  "recruitee_boards": [
+    "transperfect",
+    "toku",
+    "aftershoot"
   ],
   "rss_feeds": [
     {
@@ -37,6 +57,21 @@
     {
       "name": "WeWorkRemotely-All",
       "url": "https://weworkremotely.com/remote-jobs.rss",
+      "default_work_mode": "Remote"
+    },
+    {
+      "name": "Himalayas-RSS",
+      "url": "https://himalayas.app/jobs/rss",
+      "default_work_mode": "Remote"
+    },
+    {
+      "name": "StartupJobs-Engineering",
+      "url": "https://startup.jobs/feeds/jobs?role=engineering",
+      "default_work_mode": ""
+    },
+    {
+      "name": "StartupJobs-Remote",
+      "url": "https://startup.jobs/feeds/jobs?workplace=remote",
       "default_work_mode": "Remote"
     }
   ],

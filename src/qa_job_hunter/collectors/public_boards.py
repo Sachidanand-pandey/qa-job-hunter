@@ -68,7 +68,11 @@ class JobicyCollector(BaseCollector):
         jobs_by_id: dict[str, RawJob] = {}
         errors: list[str] = []
 
-        for params in ({"count": 100, "tag": "qa"}, {"count": 100, "industry": "engineering"}):
+        for params in (
+            {"count": 100, "tag": "qa"},
+            {"count": 100, "industry": "engineering"},
+            {"count": 50, "geo": "india"},
+        ):
             payload, err = await get_json_safe(client, self.BASE_URL, params=params)
             if err:
                 errors.append(err)
@@ -163,6 +167,8 @@ class HimalayasCollector(BaseCollector):
         endpoints: list[tuple[str, dict[str, str | int]]] = [
             (self.SEARCH_URL, {"query": "qa automation", "limit": 50}),
             (self.SEARCH_URL, {"query": "sdet", "limit": 50}),
+            (self.SEARCH_URL, {"query": "india", "limit": 50}),
+            (self.SEARCH_URL, {"query": "qa", "limit": 50}),
             (self.FEED_URL, {"limit": 100}),
         ]
 

@@ -18,7 +18,12 @@ from qa_job_hunter.collectors.community_boards import (  # noqa: E402
     LandingJobsCollector,
     WorkingNomadsCollector,
 )
-from qa_job_hunter.collectors.public_boards import RemoteOKCollector, RemotiveCollector  # noqa: E402
+from qa_job_hunter.collectors.public_boards import (  # noqa: E402
+    HimalayasCollector,
+    JobicyCollector,
+    RemoteOKCollector,
+    RemotiveCollector,
+)
 from qa_job_hunter.collectors.rss_feeds import (  # noqa: E402
     RSSFeedsCollector,
     TelegramPublicChannelCollector,
@@ -274,6 +279,172 @@ class TestCollectors(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(wn_res.jobs[0].title, "Software Test Engineer")
         self.assertEqual(len(lj_res.jobs), 1)
         self.assertTrue(lj_res.jobs[0].visa_hint)
+
+    async def test_ats_boards_workable_smartrecruiters_recruitee(self) -> None:
+        detail_calls: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            url_str = str(request.url)
+            if "apply.workable.com/api/v1/widget/accounts/virallens" in url_str:
+                return httpx.Response(
+                    200,
+                    json={
+                        "name": "ViralLens",
+                        "jobs": [
+                            {
+                                "id": "wk-1",
+                                "shortcode": "WK101",
+                                "title": "QA Automation Engineer",
+                                "department": "Engineering",
+                                "employment_type": "Full-time",
+                                "telecommuting": True,
+                                "location": {
+                                    "city": "Hyderabad",
+                                    "region": "Telangana",
+                                    "country": "India",
+                                    "countryCode": "IN",
+                                },
+                                "description": "<p>3-5 years Playwright &amp; Python.</p>",
+                                "url": "https://apply.workable.com/virallens/j/WK101/",
+                                "published_at": "2026-12-12",
+                            }
+                        ],
+                    },
+                )
+            if "api.smartrecruiters.com/v1/companies/necsoftware/postings/sr-1" in url_str:
+                detail_calls.append("sr-1")
+                return httpx.Response(
+                    200,
+                    json={
+                        "postingUrl": "https://jobs.smartrecruiters.com/necsoftware/sr-1",
+                        "applyUrl": "https://jobs.smartrecruiters.com/necsoftware/sr-1/apply",
+                        "jobAd": {
+                            "sections": {
+                                "jobDescription": {"text": "<p>4 years Selenium &amp; Java testing.</p>"},
+                                "qualifications": {"text": "<p>Manual and API QA required.</p>"},
+                            }
+                        },
+                    },
+                )
+            if "api.smartrecruiters.com/v1/companies/necsoftware/postings/sr-nonqa" in url_str:
+                detail_calls.append("sr-nonqa")
+                return httpx.Response(200, json={})
+            if "api.smartrecruiters.com/v1/companies/necsoftware/postings" in url_str:
+                return httpx.Response(
+                    200,
+                    json={
+                        "content": [
+                            {
+                                "id": "sr-1",
+                                "name": "Software Test Engineer - QA",
+                                "releasedDate": "2026-12-12T05:00:00Z",
+                                "creator": {"name": "Ananya Sharma"},
+                                "company": {"name": "NEC Software India"},
+                                "location": {"city": "Pune", "region": "Maharashtra", "country": "in", "remote": False},
+                                "typeOfEmployment": {"label": "Full-time"},
+                                "department": {"label": "Quality Assurance"},
+                            },
+                            {
+                                "id": "sr-nonqa",
+                                "name": "Senior Accountant",
+                                "location": {"city": "Mumbai", "country": "in", "remote": False},
+                            },
+                        ]
+                    },
+                )
+            if "aftershoot.recruitee.com/api/offers" in url_str:
+                return httpx.Response(
+                    200,
+                    json={
+                        "offers": [
+                            {
+                                "id": 901,
+                                "slug": "sdet-india",
+                                "title": "SDET (Manual & Automation)",
+                                "company_name": "Aftershoot",
+                                "city": "Bengaluru",
+                                "state_name": "Karnataka",
+                                "country_code": "IN",
+                                "remote": False,
+                                "hybrid": True,
+                                "description": "<p>3-5 yrs QA testing experience.</p>",
+                                "requirements": "<p>Cypress and Java.</p>",
+                                "careers_apply_url": "https://aftershoot.recruitee.com/o/sdet-india/c/new",
+                                "employment_type_code": "fulltime",
+                            }
+                        ]
+                    },
+                )
+            return httpx.Response(404)
+
+        collector = ATSBoardsCollector(
+            greenhouse_boards=[],
+            lever_boards=[],
+            ashby_boards=[],
+            workable_boards=["virallens", "missing-wk"],
+            smartrecruiters_boards=["necsoftware"],
+            recruitee_boards=["aftershoot"],
+        )
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport) as client:
+            res = await collector.collect(client)
+
+        self.assertEqual(len(res.jobs), 3)
+        self.assertEqual(detail_calls, ["sr-1"])
+
+        by_source = {job.source: job for job in res.jobs}
+        wk_job = by_source["Workable:virallens"]
+        self.assertIn("Hyderabad", wk_job.location)
+        self.assertTrue(wk_job.remote_hint)
+        self.assertEqual(wk_job.country_hint, "India")
+
+        sr_job = by_source["SmartRecruiters:necsoftware"]
+        self.assertEqual(sr_job.location, "Pune, Maharashtra, India")
+        self.assertEqual(sr_job.country_hint, "India")
+        self.assertIn("Recruiter: Ananya Sharma", sr_job.description)
+        self.assertIn("4 years Selenium", sr_job.description)
+
+        rec_job = by_source["Recruitee:aftershoot"]
+        self.assertEqual(rec_job.location, "Bengaluru, Karnataka, India")
+        self.assertEqual(rec_job.work_mode_hint, "Hybrid")
+        self.assertEqual(rec_job.country_hint, "India")
+
+    async def test_jobicy_and_himalayas_include_india_queries(self) -> None:
+        seen_urls: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            url_str = str(request.url)
+            seen_urls.append(url_str)
+            if "jobicy.com" in url_str:
+                if "geo=india" in url_str:
+                    return httpx.Response(
+                        200,
+                        json={
+                            "jobs": [
+                                {
+                                    "id": 501,
+                                    "jobTitle": "QA Automation Engineer",
+                                    "companyName": "IndiaFirst",
+                                    "jobGeo": "India",
+                                    "jobDescription": "3-5 years Playwright testing.",
+                                    "url": "https://jobicy.com/jobs/501",
+                                }
+                            ]
+                        },
+                    )
+                return httpx.Response(200, json={"jobs": []})
+            return httpx.Response(200, json={"jobs": []})
+
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport) as client:
+            jobicy_res = await JobicyCollector().collect(client)
+            await HimalayasCollector().collect(client)
+
+        self.assertTrue(any("geo=india" in u for u in seen_urls))
+        self.assertTrue(any("query=india" in u for u in seen_urls))
+        self.assertTrue(any("query=qa" in u for u in seen_urls))
+        self.assertEqual(len(jobicy_res.jobs), 1)
+        self.assertEqual(jobicy_res.jobs[0].location, "India")
 
 
 if __name__ == "__main__":

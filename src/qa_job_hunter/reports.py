@@ -317,7 +317,11 @@ def _format_job_card_html(
     lines.append(f"   📝 <b>Description:</b> {desc_snippet}")
 
     if apply_url:
-        lines.append(f'   🔗 <a href="{apply_url}">Apply / View Full Job</a> ({html.escape(job.source)})')
+        is_hidden = job.source.startswith(
+            ("Greenhouse:", "Lever:", "Ashby:", "Workable:", "SmartRecruiters:", "Recruitee:")
+        ) or job.source == "HN-WhoIsHiring"
+        source_badge = f"{html.escape(job.source)} • Hidden Direct ATS" if is_hidden else html.escape(job.source)
+        lines.append(f'   🔗 <a href="{apply_url}">Apply / View Full Job</a> ({source_badge})')
     return "\n".join(lines)
 
 

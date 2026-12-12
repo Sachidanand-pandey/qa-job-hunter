@@ -156,6 +156,26 @@ class TestFilters(unittest.TestCase):
         self.assertEqual(loc_multi.category, JobCategory.REMOTE)
         self.assertEqual(loc_multi.country, "India")
 
+    def test_expanded_india_states_and_hubs(self) -> None:
+        for location_text in (
+            "CBD, Andhra Pradesh",
+            "Faridabad, Haryana",
+            "Pan India",
+            "Lucknow, Uttar Pradesh",
+        ):
+            job = RawJob(
+                source="SmartRecruiters:necsoftware",
+                external_id=location_text,
+                title="QA Engineer",
+                company="HiddenIndiaCo",
+                location=location_text,
+                description="4 years Selenium and Manual QA testing.",
+                apply_url="https://example.com/in",
+            )
+            loc = classify_location_and_visa(job, job.description)
+            self.assertEqual(loc.category, JobCategory.INDIA, msg=location_text)
+            self.assertEqual(loc.country, "India", msg=location_text)
+
     def test_freelance_vs_permanent_contract(self) -> None:
         freelance_job = RawJob(
             source="Remotive",
