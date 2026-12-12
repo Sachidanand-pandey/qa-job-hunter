@@ -1,0 +1,249 @@
+"""Personalized Gmail & WhatsApp job-application draft builders from candidate profile."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import json
+from pathlib import Path
+import re
+from typing import Any
+from urllib.parse import quote, urlencode
+
+from qa_job_hunter.models import JobCategory, JobListing
+
+MAX_GMAIL_URL_LENGTH = 1850
+MAX_WHATSAPP_URL_LENGTH = 1200
+
+
+def _strict_quote(value: str, safe: str = "", encoding: str | None = None, errors: str | None = None) -> str:
+    return quote(str(value), safe="")
+
+
+@dataclass(slots=True)
+class CandidateProfile:
+    """Candidate resume details used to tailor Gmail and WhatsApp pitches."""
+
+    full_name: str = "Sachidanand Pandey"
+    headline: str = "Software Quality Engineer | Automation Test Engineer"
+    experience_years: str = "4"
+    phone: str = "+91 8808185568"
+    email: str = "sachinbst41@gmail.com"
+    linkedin: str = "https://www.linkedin.com/in/sachidanand-pandey-2bb2a31b5"
+    current_company: str = "Infosys"
+    previous_company: str = "Fleek IT Solutions"
+    core_skills: list[str] = field(
+        default_factory=lambda: [
+            "Selenium WebDriver",
+            "Java",
+            "TestNG",
+            "Cypress",
+            "JavaScript",
+            "Cucumber (BDD)",
+            "Page Object Model",
+            "SQL / ETL Data Validation",
+        ]
+    )
+    domains: list[str] = field(
+        default_factory=lambda: [
+            "Banking (NatWest)",
+            "Government / Taxation",
+            "Real Estate",
+            "B2B E-Procurement",
+        ]
+    )
+    education: str = "MCA (IGNOU, 2025)"
+    notice_period_or_availability: str = "Available to discuss and share resume immediately"
+
+
+def load_candidate_profile(profile_path: Path) -> CandidateProfile:
+    """Load candidate profile JSON if present, falling back to built-in defaults."""
+    if not profile_path.exists():
+        return CandidateProfile()
+    data: dict[str, Any] = json.loads(profile_path.read_text(encoding="utf-8"))
+    defaults = CandidateProfile()
+    return CandidateProfile(
+        full_name=str(data.get("full_name") or defaults.full_name),
+        headline=str(data.get("headline") or defaults.headline),
+        experience_years=str(data.get("experience_years") or defaults.experience_years),
+        phone=str(data.get("phone") or defaults.phone),
+        email=str(data.get("email") or defaults.email),
+        linkedin=str(data.get("linkedin") or defaults.linkedin),
+        current_company=str(data.get("current_company") or defaults.current_company),
+        previous_company=str(data.get("previous_company") or defaults.previous_company),
+        core_skills=list(data.get("core_skills") or defaults.core_skills),
+        domains=list(data.get("domains") or defaults.domains),
+        education=str(data.get("education") or defaults.education),
+        notice_period_or_availability=str(
+            data.get("notice_period_or_availability") or defaults.notice_period_or_availability
+        ),
+    )
+
+
+def _matching_resume_highlights(job: JobListing, profile: CandidateProfile) -> str:
+    """Select relevant skills from the candidate's actual resume matching the job."""
+    job_text = f"{job.title} {' '.join(job.skills)} {job.description}".lower()
+    matched: list[str] = []
+    for skill in profile.core_skills:
+        base_token = skill.split("(")[0].split("/")[0].strip().lower()
+        if base_token and base_token in job_text:
+            matched.append(skill)
+    if not matched:
+        matched = profile.core_skills[:5]
+    else:
+        for fallback in ("Selenium WebDriver", "Java", "Cypress", "Cucumber (BDD)", "TestNG"):
+            if fallback not in matched and len(matched) < 5:
+                matched.append(fallback)
+    return ", ".join(matched[:6])
+
+
+def _role_context_sentence(job: JobListing) -> str:
+    if job.is_freelance or job.category == JobCategory.FREELANCE:
+        return "I am available for freelance/contract engagements and can contribute immediately."
+    if job.visa_sponsored or job.category == JobCategory.VISA_ONSITE:
+        return (
+            f"I am open to relocating onsite to {job.country or 'your location'} "
+            "with visa sponsorship."
+        )
+    if job.category == JobCategory.REMOTE:
+        return "I am experienced working in distributed Agile teams and open to remote roles."
+    return f"I am very interested in this {job.work_mode.lower()} opportunity in {job.location or 'India'}."
+
+
+def build_email_content(job: JobListing, profile: CandidateProfile) -> tuple[str, str]:
+    """Create a concise, tailored email subject and body grounded in the candidate's resume."""
+    company = (job.company or "your team").strip()
+    greeting = f"Dear {job.hr_name}," if job.hr_name else "Dear Hiring Team,"
+    skills_line = _matching_resume_highlights(job, profile)
+    context_line = _role_context_sentence(job)
+
+    subject = (
+        f"Application for {job.title} - {profile.full_name} "
+        f"({profile.experience_years} Yrs QA Automation)"
+    )
+
+    body_lines = [
+        greeting,
+        "",
+        f"I hope you are doing well. I am writing to apply for the {job.title} role at {company}.",
+        "",
+        (
+            f"I am a {profile.headline} with {profile.experience_years} years of experience "
+            f"across {profile.current_company} and {profile.previous_company}, working on "
+            "Banking (NatWest), Government/Taxation (Income Tax AO Portal), Real Estate, and B2B E-Procurement projects."
+        ),
+        "",
+        f"Key hands-on skills relevant to this role: {skills_line}, plus SQL/ETL data validation, JIRA, Micro Focus ALM, and Git/GitLab.",
+        context_line,
+        "",
+        "I have attached my resume for your review and would welcome a brief conversation.",
+        "",
+        "Best regards,",
+        profile.full_name,
+        f"Mobile: {profile.phone}",
+        f"Email: {profile.email}",
+        f"LinkedIn: {profile.linkedin}",
+    ]
+    return subject, "\n".join(body_lines)
+
+
+def build_gmail_compose_url(
+    job: JobListing,
+    profile: CandidateProfile,
+    to_email: str | None = None,
+) -> str:
+    """Build an https:// Gmail web-compose URL with To, Subject, and tailored Body."""
+    recipient = (to_email if to_email is not None else (job.hr_emails[0] if job.hr_emails else "")).strip()
+    subject, body = build_email_content(job, profile)
+
+    def encode_url(subj: str, msg_body: str) -> str:
+        params: dict[str, str] = {"view": "cm", "fs": "1"}
+        if recipient:
+            params["to"] = recipient
+        params["su"] = subj
+        params["body"] = msg_body
+        return "https://mail.google.com/mail/?" + urlencode(params, quote_via=_strict_quote)
+
+    url = encode_url(subject, body)
+    if len(url) <= MAX_GMAIL_URL_LENGTH:
+        return url
+
+    # Trim description/body cleanly so browser & Gmail GET URL limits are never exceeded.
+    short_subject = subject[:110]
+    short_body = (
+        f"Dear {job.hr_name or 'Hiring Team'},\n\n"
+        f"Applying for {job.title[:70]} at {job.company or 'your company'}.\n"
+        f"I have {profile.experience_years} yrs QA Automation experience ({_matching_resume_highlights(job, profile)}).\n"
+        "Please find my resume attached.\n\n"
+        f"Regards,\n{profile.full_name}\n{profile.phone} | {profile.email}"
+    )
+    return encode_url(short_subject, short_body)[:MAX_GMAIL_URL_LENGTH]
+
+
+def normalize_whatsapp_digits(raw_phone: str) -> str | None:
+    """Normalize a phone string into international digits without '+' for wa.me links."""
+    cleaned = (raw_phone or "").strip()
+    digits = re.sub(r"\D", "", cleaned)
+    if not (10 <= len(digits) <= 15):
+        return None
+    if cleaned.startswith("+"):
+        return digits
+    if len(digits) == 10 and digits[0] in "6789":
+        return f"91{digits}"
+    if len(digits) == 11 and digits.startswith("0") and digits[1] in "6789":
+        return f"91{digits[1:]}"
+    return digits
+
+
+def build_whatsapp_url(
+    job: JobListing,
+    profile: CandidateProfile,
+    raw_phone: str | None = None,
+) -> str | None:
+    """Build an https://wa.me/ click-to-chat URL with a tailored message from the resume."""
+    phone_val = (raw_phone if raw_phone is not None else (job.hr_phones[0] if job.hr_phones else "")).strip()
+    wa_digits = normalize_whatsapp_digits(phone_val)
+    if not wa_digits:
+        return None
+
+    greeting = f"Hi {job.hr_name}," if job.hr_name else "Hi,"
+    company = (job.company or "your company").strip()
+    skills_line = _matching_resume_highlights(job, profile)
+    text = (
+        f"{greeting} I saw the {job.title} opening at {company} ({job.location or job.work_mode}). "
+        f"I have {profile.experience_years} yrs of QA Automation experience ({skills_line}) "
+        f"at {profile.current_company} & {profile.previous_company}. "
+        f"May I share my resume here or at your email? "
+        f"- {profile.full_name} ({profile.email})"
+    )
+    url = f"https://wa.me/{wa_digits}?text={quote(text, safe='')}"
+    if len(url) <= MAX_WHATSAPP_URL_LENGTH:
+        return url
+    compact = (
+        f"{greeting} Interested in {job.title[:60]} at {company[:40]}. "
+        f"{profile.experience_years} yrs QA Automation (Selenium, Java, Cypress, TestNG, SQL). "
+        f"May I share my resume? - {profile.full_name} ({profile.email})"
+    )
+    return f"https://wa.me/{wa_digits}?text={quote(compact, safe='')}"
+
+
+def build_job_inline_keyboard(job: JobListing, profile: CandidateProfile) -> list[list[dict[str, str]]]:
+    """Build Telegram InlineKeyboardButton rows for Gmail, WhatsApp, and Apply URL."""
+    action_row: list[dict[str, str]] = []
+
+    if job.hr_emails:
+        gmail_url = build_gmail_compose_url(job, profile)
+        action_row.append({"text": "✉️ Send Gmail", "url": gmail_url})
+
+    if job.hr_phones:
+        wa_url = build_whatsapp_url(job, profile)
+        if wa_url:
+            action_row.append({"text": "💬 Send WhatsApp", "url": wa_url})
+
+    rows: list[list[dict[str, str]]] = []
+    if action_row:
+        rows.append(action_row)
+
+    apply_url = (job.apply_url or job.source_url or "").strip()
+    if apply_url.startswith(("http://", "https://")) and " " not in apply_url:
+        rows.append([{"text": "🔗 Apply / View Full Job", "url": apply_url}])
+    return rows

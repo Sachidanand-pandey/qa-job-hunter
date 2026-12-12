@@ -1,0 +1,270 @@
+"""End-to-end collection, filtering, contact enrichment, storage, and Telegram dispatch."""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass, field
+from datetime import datetime
+import logging
+from pathlib import Path
+
+import httpx
+
+from qa_job_hunter.collectors import build_collectors
+from qa_job_hunter.collectors.base import DEFAULT_HEADERS, CollectorResult
+from qa_job_hunter.config import AppConfig, resolve_timezone
+from qa_job_hunter.contact_extractor import extract_contacts_from_text, fetch_page_contacts
+from qa_job_hunter.filters import evaluate_raw_job
+from qa_job_hunter.models import JobCategory, JobListing, build_dedup_key
+from qa_job_hunter.reports import (
+    export_csv_report,
+    export_excel_report,
+    format_telegram_payloads,
+)
+from qa_job_hunter.storage import JobStorage
+from qa_job_hunter.telegram_client import TelegramBotClient, TelegramMessage
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(slots=True)
+class PipelineResult:
+    """Summary and generated file artifacts from a full job-hunting run."""
+
+    total_raw_fetched: int
+    matched_jobs: list[JobListing]
+    new_jobs: list[JobListing]
+    report_jobs: list[JobListing]
+    excel_path: Path | None = None
+    csv_path: Path | None = None
+    telegram_messages: list[str] = field(default_factory=list)
+    telegram_payloads: list[TelegramMessage] = field(default_factory=list)
+    telegram_sent: bool = False
+    collector_errors: list[str] = field(default_factory=list)
+
+
+def _compute_score(
+    exp_bonus: int,
+    category: JobCategory,
+    visa_sponsored: bool,
+    has_contacts: bool,
+    skills: list[str],
+) -> int:
+    score = exp_bonus + min(len(skills) * 4, 20)
+    if visa_sponsored:
+        score += 15
+    if category == JobCategory.VISA_ONSITE:
+        score += 10
+    if category == JobCategory.FREELANCE:
+        score += 12
+    if has_contacts:
+        score += 25
+    return score
+
+
+async def _enrich_missing_contacts(
+    client: httpx.AsyncClient,
+    listings: list[JobListing],
+    max_pages: int,
+) -> None:
+    targets = [j for j in listings if not j.has_hr_contact and (j.apply_url or j.source_url)][:max_pages]
+    if not targets:
+        return
+    semaphore = asyncio.Semaphore(5)
+
+    async def enrich_one(job: JobListing) -> None:
+        url = job.apply_url or job.source_url
+        async with semaphore:
+            page_info = await fetch_page_contacts(client, url)
+        if page_info.emails:
+            for email in page_info.emails:
+                if email not in job.hr_emails:
+                    job.hr_emails.append(email)
+        if page_info.phones:
+            for phone in page_info.phones:
+                if phone not in job.hr_phones:
+                    job.hr_phones.append(phone)
+        if not job.hr_name and page_info.recruiter_name:
+            job.hr_name = page_info.recruiter_name
+        if job.has_hr_contact:
+            job.score += 25
+
+    await asyncio.gather(*(enrich_one(j) for j in targets), return_exceptions=True)
+
+
+async def run_pipeline(
+    config: AppConfig,
+    *,
+    send_telegram: bool = True,
+    include_seen_in_report: bool = False,
+    enrich_contacts: bool | None = None,
+    dry_run: bool = False,
+) -> PipelineResult:
+    """Run all collectors, filter QA roles by target years, save to SQLite, and dispatch reports."""
+    collectors = build_collectors(config)
+    should_enrich = config.enrich_job_page_contacts if enrich_contacts is None else enrich_contacts
+
+    async with httpx.AsyncClient(headers=DEFAULT_HEADERS, follow_redirects=True) as client:
+        raw_results = await asyncio.gather(
+            *(c.collect(client) for c in collectors),
+            return_exceptions=True,
+        )
+
+        total_raw = 0
+        errors: list[str] = []
+        deduped_matches: dict[str, JobListing] = {}
+
+        for collector, res in zip(collectors, raw_results):
+            if isinstance(res, BaseException):
+                msg = f"{collector.name}: {res}"
+                logger.warning("Collector failed: %s", msg)
+                errors.append(msg)
+                continue
+            assert isinstance(res, CollectorResult)
+            if res.error:
+                errors.append(f"{res.source}: {res.error}")
+            total_raw += len(res.jobs)
+
+            for raw in res.jobs:
+                matched, exp, loc, skills, desc_text = evaluate_raw_job(
+                    raw,
+                    min_exp=config.min_experience_years,
+                    max_exp=config.max_experience_years,
+                    include_unspecified_exp=config.include_unspecified_experience,
+                    spoken_languages=config.spoken_languages,
+                )
+                if not matched:
+                    continue
+
+                contacts = extract_contacts_from_text(
+                    raw.description,
+                    seed_emails=raw.raw_emails,
+                    seed_phones=raw.raw_phones,
+                )
+                key = build_dedup_key(raw.company, raw.title, raw.location, raw.apply_url or raw.source_url)
+                score = _compute_score(
+                    exp.score_bonus,
+                    loc.category,
+                    loc.visa_sponsored,
+                    contacts.has_direct_contact,
+                    skills,
+                )
+
+                listing = JobListing(
+                    dedup_key=key,
+                    source=raw.source,
+                    external_id=raw.external_id,
+                    title=raw.title,
+                    company=raw.company,
+                    location=raw.location or loc.country,
+                    country=loc.country,
+                    category=loc.category,
+                    work_mode=loc.work_mode,
+                    employment_type=loc.employment_type,
+                    is_freelance=loc.is_freelance,
+                    visa_sponsored=loc.visa_sponsored,
+                    experience_text=exp.experience_text,
+                    min_exp_years=exp.min_years,
+                    max_exp_years=exp.max_years,
+                    experience_match=exp.match_label,
+                    skills=skills,
+                    salary=raw.salary,
+                    posted_at=raw.posted_at,
+                    apply_url=raw.apply_url or raw.source_url,
+                    source_url=raw.source_url or raw.apply_url,
+                    description=desc_text,
+                    hr_emails=contacts.emails,
+                    hr_phones=contacts.phones,
+                    hr_name=contacts.recruiter_name or "",
+                    score=score,
+                )
+
+                existing = deduped_matches.get(key)
+                if existing is None or listing.score > existing.score:
+                    deduped_matches[key] = listing
+
+        matched_list = sorted(deduped_matches.values(), key=lambda j: j.score, reverse=True)
+
+        if should_enrich and matched_list and not dry_run:
+            await _enrich_missing_contacts(client, matched_list, config.max_contact_enrich_pages)
+            matched_list.sort(key=lambda j: j.score, reverse=True)
+
+        storage = JobStorage(config.db_path)
+        if dry_run:
+            new_jobs = matched_list
+        else:
+            new_jobs, _ = storage.upsert_jobs(matched_list)
+            storage.record_run(total_raw, len(matched_list), new_jobs, errors)
+
+        report_jobs = matched_list if (include_seen_in_report or not new_jobs) else new_jobs
+        tz = resolve_timezone(config.timezone)
+        stamp = datetime.now(tz=tz).strftime("%Y-%m-%d_%H%M")
+        generated_str = datetime.now(tz=tz).strftime("%Y-%m-%d %H:%M %Z")
+
+        exp_window = f"{config.min_experience_years}-{config.max_experience_years}"
+        excel_path: Path | None = None
+        csv_path: Path | None = None
+        if config.send_excel_in_telegram:
+            excel_path = config.reports_dir / f"qa_automation_jobs_{stamp}.xlsx"
+            export_excel_report(
+                report_jobs,
+                excel_path,
+                generated_at=generated_str,
+                total_raw_fetched=total_raw,
+                exp_window=exp_window,
+            )
+        if config.send_csv_in_telegram:
+            csv_path = config.reports_dir / f"qa_automation_jobs_{stamp}.csv"
+            export_csv_report(report_jobs, csv_path)
+
+        heading = (
+            f"Daily QA Automation Job Report ({exp_window} Years)"
+            if new_jobs
+            else f"QA Automation Report ({exp_window} Years | Active Matches)"
+        )
+        tg_payloads = format_telegram_payloads(
+            report_jobs,
+            profile=config.candidate_profile,
+            total_raw_fetched=total_raw,
+            new_only_count=len(new_jobs),
+            timezone_name=config.timezone,
+            max_per_category=config.max_jobs_per_category_in_message,
+            heading=heading,
+            exp_window=exp_window,
+            include_excel_note=config.send_excel_in_telegram,
+        )
+        tg_messages = [p.text for p in tg_payloads]
+
+        telegram_sent = False
+        if send_telegram and not dry_run and config.telegram_configured:
+            tg = TelegramBotClient(config.telegram_bot_token)
+            for chat_id in config.telegram_chat_ids:
+                await tg.send_payloads(client, chat_id, tg_payloads)
+                if config.send_excel_in_telegram and excel_path is not None:
+                    await tg.send_document(
+                        client,
+                        chat_id,
+                        excel_path,
+                        caption=f"📊 Full QA Automation Report ({len(report_jobs)} jobs | {len(new_jobs)} new)",
+                    )
+                if config.send_csv_in_telegram and csv_path is not None:
+                    await tg.send_document(
+                        client,
+                        chat_id,
+                        csv_path,
+                        caption=f"📄 CSV Export — QA Automation Jobs ({exp_window} yrs)",
+                    )
+            telegram_sent = True
+
+    return PipelineResult(
+        total_raw_fetched=total_raw,
+        matched_jobs=matched_list,
+        new_jobs=new_jobs,
+        report_jobs=report_jobs,
+        excel_path=excel_path,
+        csv_path=csv_path,
+        telegram_messages=tg_messages,
+        telegram_payloads=tg_payloads,
+        telegram_sent=telegram_sent,
+        collector_errors=errors,
+    )

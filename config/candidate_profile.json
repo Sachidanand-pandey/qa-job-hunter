@@ -1,0 +1,31 @@
+{
+  "full_name": "Sachidanand Pandey",
+  "headline": "Software Quality Engineer | Automation Test Engineer",
+  "experience_years": "4",
+  "phone": "+91 8808185568",
+  "email": "sachinbst41@gmail.com",
+  "linkedin": "https://www.linkedin.com/in/sachidanand-pandey-2bb2a31b5",
+  "current_company": "Infosys",
+  "previous_company": "Fleek IT Solutions",
+  "core_skills": [
+    "Selenium WebDriver",
+    "Java",
+    "TestNG",
+    "Cypress",
+    "JavaScript",
+    "Cucumber (BDD)",
+    "Page Object Model",
+    "SQL / ETL Data Validation",
+    "JIRA",
+    "Micro Focus ALM",
+    "Git / GitLab / GitHub"
+  ],
+  "domains": [
+    "Banking (NatWest)",
+    "Government / Taxation (Income Tax AO Portal)",
+    "Real Estate",
+    "B2B E-Procurement"
+  ],
+  "education": "MCA (IGNOU, 2025), BCA (2022)",
+  "notice_period_or_availability": "Available to discuss and share resume immediately"
+}

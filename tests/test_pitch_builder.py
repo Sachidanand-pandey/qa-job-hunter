@@ -1,0 +1,92 @@
+"""Unit tests for candidate profile loading and Gmail / WhatsApp compose URLs."""
+
+from __future__ import annotations
+
+from pathlib import Path
+import sys
+import unittest
+from urllib.parse import parse_qs, urlparse
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from qa_job_hunter.models import JobCategory, JobListing  # noqa: E402
+from qa_job_hunter.pitch_builder import (  # noqa: E402
+    build_gmail_compose_url,
+    build_job_inline_keyboard,
+    build_whatsapp_url,
+    load_candidate_profile,
+    normalize_whatsapp_digits,
+)
+
+
+def _sample_job() -> JobListing:
+    return JobListing(
+        dedup_key="job-pitch-1",
+        source="Greenhouse:onetrust",
+        external_id="1",
+        title="Senior QA Automation Engineer",
+        company="OneTrust",
+        location="Bengaluru, India",
+        country="India",
+        category=JobCategory.INDIA,
+        work_mode="Onsite",
+        visa_sponsored=False,
+        experience_text="3-5 years",
+        min_exp_years=3.0,
+        max_exp_years=5.0,
+        experience_match="Exact/Overlap (3-5 years)",
+        skills=["Selenium", "Java", "Cypress", "TestNG"],
+        apply_url="https://job-boards.greenhouse.io/onetrust/jobs/1",
+        hr_emails=["askrecruiting@onetrust.com"],
+        hr_phones=["9876543210"],
+        hr_name="Priya Sharma",
+    )
+
+
+class TestPitchBuilder(unittest.TestCase):
+    def test_loads_sachidanand_profile_from_config(self) -> None:
+        profile_path = Path(__file__).resolve().parents[1] / "config" / "candidate_profile.json"
+        profile = load_candidate_profile(profile_path)
+        self.assertEqual(profile.full_name, "Sachidanand Pandey")
+        self.assertEqual(profile.email, "sachinbst41@gmail.com")
+        self.assertIn("8808185568", profile.phone)
+        self.assertIn("Selenium WebDriver", profile.core_skills)
+
+    def test_builds_valid_gmail_compose_and_whatsapp_urls(self) -> None:
+        profile_path = Path(__file__).resolve().parents[1] / "config" / "candidate_profile.json"
+        profile = load_candidate_profile(profile_path)
+        job = _sample_job()
+
+        gmail_url = build_gmail_compose_url(job, profile)
+        self.assertTrue(gmail_url.startswith("https://mail.google.com/mail/?"))
+        self.assertNotIn(" ", gmail_url)
+        self.assertLessEqual(len(gmail_url), 1850)
+
+        parsed = urlparse(gmail_url)
+        qs = parse_qs(parsed.query)
+        self.assertEqual(qs["to"], ["askrecruiting@onetrust.com"])
+        self.assertIn("Sachidanand Pandey", qs["su"][0])
+        self.assertIn("Senior QA Automation Engineer", qs["su"][0])
+        self.assertIn("Dear Priya Sharma,", qs["body"][0])
+        self.assertIn("Infosys", qs["body"][0])
+        self.assertIn("Selenium WebDriver", qs["body"][0])
+        self.assertIn("sachinbst41@gmail.com", qs["body"][0])
+
+        self.assertEqual(normalize_whatsapp_digits("9876543210"), "919876543210")
+        self.assertEqual(normalize_whatsapp_digits("+49 30 1234567"), "49301234567")
+
+        wa_url = build_whatsapp_url(job, profile)
+        assert wa_url is not None
+        self.assertTrue(wa_url.startswith("https://wa.me/919876543210?text="))
+        self.assertNotIn(" ", wa_url)
+        self.assertLessEqual(len(wa_url), 1200)
+
+        keyboard = build_job_inline_keyboard(job, profile)
+        button_texts = [btn["text"] for row in keyboard for btn in row]
+        self.assertIn("✉️ Send Gmail", button_texts)
+        self.assertIn("💬 Send WhatsApp", button_texts)
+        self.assertIn("🔗 Apply / View Full Job", button_texts)
+
+
+if __name__ == "__main__":
+    unittest.main()

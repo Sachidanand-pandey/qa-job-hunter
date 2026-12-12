@@ -1,0 +1,146 @@
+"""End-to-end integration tests for pipeline and Telegram bot command handlers."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import httpx
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from qa_job_hunter.bot import QATelegramBot  # noqa: E402
+from qa_job_hunter.collectors.base import BaseCollector, CollectorResult  # noqa: E402
+from qa_job_hunter.config import AppConfig, load_config  # noqa: E402
+from qa_job_hunter.models import RawJob  # noqa: E402
+from qa_job_hunter.pipeline import run_pipeline  # noqa: E402
+
+
+class _FakeCollector(BaseCollector):
+    name = "FakeBoard"
+
+    async def collect(self, client: httpx.AsyncClient) -> CollectorResult:
+        return CollectorResult(
+            source=self.name,
+            jobs=[
+                RawJob(
+                    source="FakeBoard",
+                    external_id="job-visa-1",
+                    title="QA Automation Engineer (4-5 yrs)",
+                    company="DutchCloud B.V.",
+                    location="Amsterdam, Netherlands",
+                    description=(
+                        "Looking for 4-5 years Playwright & Python automation engineer. "
+                        "Visa sponsorship and relocation support included! "
+                        "Email hr@dutchcloud.nl or call +31 20 1234567."
+                    ),
+                    apply_url="https://dutchcloud.example/jobs/1",
+                    visa_hint=True,
+                ),
+                RawJob(
+                    source="FakeBoard",
+                    external_id="job-india-1",
+                    title="SDET - Selenium / Java",
+                    company="IndiaPay",
+                    location="Bengaluru, India",
+                    description="Requires 4 to 5 years in Selenium, RestAssured. WhatsApp +91 9811122233.",
+                    apply_url="https://indiapay.example/jobs/2",
+                ),
+                RawJob(
+                    source="FakeBoard",
+                    external_id="job-remote-1",
+                    title="Remote QA Automation Specialist",
+                    company="GlobalTest",
+                    location="Worldwide",
+                    description="4+ years Cypress & Playwright.",
+                    apply_url="https://globaltest.example/jobs/3",
+                    remote_hint=True,
+                ),
+                RawJob(
+                    source="FakeBoard",
+                    external_id="job-freelance-1",
+                    title="Freelance QA Automation Consultant",
+                    company="ContractHub",
+                    location="Worldwide",
+                    description="3-5 years Selenium & Python. Hourly freelance contract. Contact hr@contracthub.io",
+                    apply_url="https://contracthub.example/jobs/4",
+                    remote_hint=True,
+                    employment_type_hint="freelance",
+                ),
+            ],
+        )
+
+
+class TestPipelineAndBot(unittest.IsolatedAsyncioTestCase):
+    async def test_pipeline_and_bot_commands(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = AppConfig(
+                project_root=root,
+                data_dir=root / "data",
+                reports_dir=root / "reports",
+                db_path=root / "data" / "jobs.db",
+                telegram_bot_token="123:test-token",
+                telegram_chat_ids=["99999"],
+                enrich_job_page_contacts=False,
+            )
+            cfg.data_dir.mkdir(parents=True, exist_ok=True)
+            cfg.reports_dir.mkdir(parents=True, exist_ok=True)
+
+            tg_calls: list[tuple[str, str]] = []
+
+            def tg_handler(request: httpx.Request) -> httpx.Response:
+                method = request.url.path.rsplit("/", 1)[-1]
+                tg_calls.append((method, request.content.decode("utf-8", errors="ignore")))
+                return httpx.Response(200, json={"ok": True, "result": {"message_id": 1}})
+
+            with patch("qa_job_hunter.pipeline.build_collectors", return_value=[_FakeCollector()]):
+                res = await run_pipeline(cfg, send_telegram=False)
+
+            self.assertEqual(len(res.matched_jobs), 4)
+            self.assertEqual(len(res.new_jobs), 4)
+            self.assertIsNone(res.excel_path)
+            self.assertIsNone(res.csv_path)
+
+            bot = QATelegramBot(cfg)
+            transport = httpx.MockTransport(tg_handler)
+            async with httpx.AsyncClient(transport=transport) as http:
+                await bot.handle_command(http, "99999", "/run")
+                await bot.handle_command(http, "99999", "/freelance")
+                await bot.handle_command(http, "99999", "/visa")
+                await bot.handle_command(http, "99999", "/contacts")
+                await bot.handle_command(http, "99999", "/stats")
+
+            methods = [m for m, _ in tg_calls]
+            self.assertIn("sendMessage", methods)
+            self.assertNotIn("sendDocument", methods)
+            combined_payload = "\n".join(body for _, body in tg_calls)
+            self.assertIn("DutchCloud", combined_payload)
+            self.assertIn("ContractHub", combined_payload)
+            self.assertIn("hr@dutchcloud.nl", combined_payload)
+            self.assertIn("+919811122233", combined_payload)
+            self.assertIn("Description:", combined_payload)
+            self.assertIn("inline_keyboard", combined_payload)
+            self.assertIn("mail.google.com/mail/", combined_payload)
+            self.assertIn("wa.me/919811122233", combined_payload)
+            self.assertIn("Sachidanand", combined_payload)
+
+    def test_daily_run_time_defaults_and_normalizes_to_0540(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch.dict(os.environ, {}, clear=True):
+                cfg = load_config(project_root=root, env_file=root / ".env")
+                self.assertEqual(cfg.daily_run_time, "05:40")
+
+            with patch.dict(os.environ, {"DAILY_RUN_TIME": "5:40"}, clear=True):
+                cfg_short = load_config(project_root=root, env_file=root / ".env")
+                self.assertEqual(cfg_short.daily_run_time, "05:40")
+
+
+if __name__ == "__main__":
+    unittest.main()

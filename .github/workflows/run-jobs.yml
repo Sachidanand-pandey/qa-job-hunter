@@ -1,0 +1,81 @@
+name: QA Job Hunter - Run & Send to Telegram
+
+on:
+  workflow_dispatch:
+    inputs:
+      include_seen:
+        description: "Include previously seen active jobs in Telegram report"
+        type: boolean
+        required: false
+        default: true
+      min_experience:
+        description: "Minimum years of experience"
+        type: string
+        required: false
+        default: "3"
+      max_experience:
+        description: "Maximum years of experience"
+        type: string
+        required: false
+        default: "5"
+  schedule:
+    # 00:10 UTC = 05:40 AM IST (Asia/Kolkata) daily
+    - cron: "10 0 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  run-job-hunter:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Restore seen jobs database cache
+        uses: actions/cache@v4
+        with:
+          path: data
+          key: qa-jobs-db-${{ github.run_id }}
+          restore-keys: |
+            qa-jobs-db-
+
+      - name: Run QA Automation Job Hunter and send to Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          MIN_EXPERIENCE_YEARS: ${{ inputs.min_experience || '3' }}
+          MAX_EXPERIENCE_YEARS: ${{ inputs.max_experience || '5' }}
+          INCLUDE_UNSPECIFIED_EXPERIENCE: "true"
+          SPOKEN_LANGUAGES: "english,hindi"
+          TIMEZONE: "Asia/Kolkata"
+          DAILY_RUN_TIME: "05:40"
+          SEND_EXCEL_IN_TELEGRAM: "false"
+          SEND_CSV_IN_TELEGRAM: "false"
+          MAX_JOBS_PER_CATEGORY_IN_MESSAGE: "15"
+          ENRICH_JOB_PAGE_CONTACTS: "true"
+          ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
+          ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
+          RAPIDAPI_JSEARCH_KEY: ${{ secrets.RAPIDAPI_JSEARCH_KEY }}
+          SERPAPI_KEY: ${{ secrets.SERPAPI_KEY }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "::error::Add TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in GitHub Repo Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.include_seen }}" = "true" ]; then
+            python run_daily.py --include-seen
+          else
+            python run_daily.py
+          fi

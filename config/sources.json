@@ -1,0 +1,59 @@
+{
+  "greenhouse_boards": [
+    "adyen",
+    "gitlab",
+    "stripe",
+    "elastic",
+    "cloudflare",
+    "datadog",
+    "canonical",
+    "zetaglobal",
+    "inmobi",
+    "onetrust",
+    "twilio",
+    "sumup"
+  ],
+  "lever_boards": [
+    "palantir",
+    "kpler"
+  ],
+  "ashby_boards": [
+    "siftstack",
+    "neuralconcept",
+    "junipersquare",
+    "certa",
+    "headout",
+    "uptimeai",
+    "certifyos",
+    "linear",
+    "deel"
+  ],
+  "rss_feeds": [
+    {
+      "name": "WeWorkRemotely-Programming",
+      "url": "https://weworkremotely.com/categories/remote-programming-jobs.rss",
+      "default_work_mode": "Remote"
+    },
+    {
+      "name": "WeWorkRemotely-All",
+      "url": "https://weworkremotely.com/remote-jobs.rss",
+      "default_work_mode": "Remote"
+    }
+  ],
+  "public_telegram_channels": [],
+  "search_queries": {
+    "india": [
+      "QA Automation Engineer 3 to 5 years India",
+      "SDET Selenium Playwright Java Python India",
+      "Automation Test Engineer Bengaluru Pune Hyderabad Noida"
+    ],
+    "remote": [
+      "QA Automation Engineer remote",
+      "SDET Playwright Selenium remote"
+    ],
+    "visa_onsite": [
+      "QA Automation Engineer visa sponsorship relocation",
+      "SDET Test Automation visa sponsorship Europe UK"
+    ]
+  }
+}
