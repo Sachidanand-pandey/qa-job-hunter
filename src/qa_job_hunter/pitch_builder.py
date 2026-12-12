@@ -174,9 +174,7 @@ def _role_context_sentence(job: JobListing, profile: CandidateProfile) -> str:
     availability = profile.notice_period_or_availability.strip() or "Immediate Joiner"
     if job.is_freelance or job.category == JobCategory.FREELANCE:
         return (
-            f"I am an {availability} and can start on freelance/contract engagements right away."
-            if not availability.lower().startswith("immediate")
-            else f"I am an {availability} and can contribute immediately to your QA roadmap."
+            f"I am an {availability} and ready to take on freelance/contract QA engagements right away."
         )
     if job.visa_sponsored or job.category == JobCategory.VISA_ONSITE:
         return (
