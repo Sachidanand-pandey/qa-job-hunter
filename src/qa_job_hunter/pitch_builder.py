@@ -11,7 +11,7 @@ from urllib.parse import quote, urlencode
 
 from qa_job_hunter.models import JobCategory, JobListing
 
-MAX_GMAIL_URL_LENGTH = 1300
+MAX_GMAIL_URL_LENGTH = 1400
 MAX_WHATSAPP_URL_LENGTH = 900
 
 
@@ -88,17 +88,21 @@ def load_candidate_profile(profile_path: Path) -> CandidateProfile:
 
 
 def _matching_resume_highlights(job: JobListing, profile: CandidateProfile) -> list[str]:
-    """Select relevant skills from the candidate's actual resume matching the job."""
-    job_text = f"{job.title} {' '.join(job.skills)} {job.description}".lower()
+    """Select relevant technical QA skills from the resume without duplicating static tools."""
+    job_text = f"{job.title} {' '.join(job.skills)} {job.description[:800]}".lower()
+    # Static trailing tools are added once at the end of Core Skills, so exclude them from dynamic picks.
+    static_tools = {"jira", "micro focus alm", "git / gitlab / github"}
     matched: list[str] = []
     for skill in profile.core_skills:
+        if skill.lower() in static_tools:
+            continue
         base_token = skill.split("(")[0].split("/")[0].strip().lower()
         if base_token and base_token in job_text:
             matched.append(skill)
     if not matched:
-        matched = list(profile.core_skills[:5])
+        matched = ["Selenium WebDriver", "Java", "TestNG", "Cypress", "Cucumber (BDD)"]
     else:
-        for fallback in ("Selenium WebDriver", "Java", "Cypress", "Cucumber (BDD)", "TestNG"):
+        for fallback in ("Selenium WebDriver", "Java", "Cypress", "TestNG", "Cucumber (BDD)"):
             if fallback not in matched and len(matched) < 5:
                 matched.append(fallback)
     return matched[:5]
@@ -106,7 +110,8 @@ def _matching_resume_highlights(job: JobListing, profile: CandidateProfile) -> l
 
 def _pick_short_project_fit(job: JobListing) -> str:
     """Pick a concise 1-line resume project highlight matching the job's domain/stack."""
-    blob = f"{job.title} {' '.join(job.skills)} {job.description}".lower()
+    # Focus on title, company, skills, and opening description to avoid bottom industry boilerplate.
+    blob = f"{job.title} {job.company} {' '.join(job.skills)} {job.description[:600]}".lower()
 
     if any(k in blob for k in ("manual", "functional", "exploratory", "uat", "smoke", "sanity")) and not any(
         k in blob for k in ("selenium", "cypress", "playwright", "sdet", "automation")
@@ -115,7 +120,7 @@ def _pick_short_project_fit(job: JobListing) -> str:
             "Owned manual, functional, regression, UAT & SQL/ETL QA across Infosys (AO Portal & NatWest) "
             "and Fleek IT (Batch Leads & Septa)."
         )
-    if any(k in blob for k in ("bank", "fintech", "payment", "finance", "insurance", "trading")):
+    if any(k in blob for k in ("bank", "fintech", "payment", "banking", "insurance", "trading")):
         return (
             "Automated retail & corporate banking payments on Infosys NatWest using Selenium WebDriver, "
             "Java, Cucumber (BDD) & GitLab."
@@ -130,10 +135,10 @@ def _pick_short_project_fit(job: JobListing) -> str:
             "Led Selenium (Java) & SQL/ETL data validation (counts, mapping, null/duplicate checks) "
             "on Batch Leads US Real Estate at Fleek IT."
         )
-    if any(k in blob for k in ("tax", "government", "compliance", "testng", "alm", "enterprise")):
+    if any(k in blob for k in ("tax", "government", "compliance", "privacy", "governance", "testng", "alm", "enterprise")):
         return (
-            "Built Selenium WebDriver, Java & TestNG suites for Income Tax AO Portal at Infosys "
-            "with Micro Focus ALM defect tracking."
+            "Built Selenium WebDriver, Java & TestNG suites for high-volume compliance workflows on "
+            "Infosys AO Portal with Micro Focus ALM."
         )
     return (
         "Delivered Selenium (Java, TestNG, Cucumber BDD) & Cypress (JS) automation plus manual/SQL QA "
@@ -152,7 +157,7 @@ def _short_availability_note(job: JobListing) -> str:
 
 
 def build_email_content(job: JobListing, profile: CandidateProfile) -> tuple[str, str]:
-    """Create a concise 6-line, job-tailored application email grounded in the candidate's resume."""
+    """Create a well-spaced, concise 6-section application email grounded in the candidate's resume."""
     company = (job.company or "your team").strip()
     greeting = f"Dear {job.hr_name}," if job.hr_name else "Dear Hiring Team,"
     project_fit = _pick_short_project_fit(job)
@@ -169,11 +174,22 @@ def build_email_content(job: JobListing, profile: CandidateProfile) -> tuple[str
 
     body_lines = [
         greeting,
-        f"Applying for {job.title} at {company} ({job.location or job.work_mode}) — {profile.experience_years} yrs QA Automation & Manual experience at {profile.current_company} & {profile.previous_company}.",
-        f"Project Fit: {project_fit}",
-        f"Core Skills: {skills_str}, Manual/Regression, SQL/ETL, JIRA, Micro Focus ALM, GitLab, AI tools (Copilot/Claude).",
-        f"Availability: {avail_note} Resume attached for your review.",
-        f"Regards, {profile.full_name} | {profile.phone} | {profile.email} | {short_linkedin}",
+        "",
+        (
+            f"I am applying for the {job.title} role at {company}"
+            f"{f' ({job.location})' if job.location else ''}. "
+            f"I am an Immediate Joiner with {profile.experience_years} years of QA Automation & Manual Testing "
+            f"experience at {profile.current_company} and {profile.previous_company}."
+        ),
+        "",
+        f"• Project Fit: {project_fit}",
+        f"• Core Skills: {skills_str}, Manual/Regression, SQL/ETL, JIRA, Micro Focus ALM, GitLab.",
+        f"• Availability: {avail_note} Please find my resume attached.",
+        "",
+        "Best regards,",
+        profile.full_name,
+        f"Mobile: {profile.phone} | Email: {profile.email}",
+        f"LinkedIn: {short_linkedin}",
     ]
     return subject, "\n".join(body_lines)
 

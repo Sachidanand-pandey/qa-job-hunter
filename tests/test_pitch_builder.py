@@ -61,7 +61,7 @@ class TestPitchBuilder(unittest.TestCase):
         gmail_url = build_gmail_compose_url(job, profile)
         self.assertTrue(gmail_url.startswith("https://mail.google.com/mail/u/0/?"))
         self.assertNotIn(" ", gmail_url)
-        self.assertLessEqual(len(gmail_url), 1300)
+        self.assertLessEqual(len(gmail_url), 1400)
 
         parsed = urlparse(gmail_url)
         qs = parse_qs(parsed.query)
@@ -116,8 +116,9 @@ class TestPitchBuilder(unittest.TestCase):
         subj_bank, body_bank = build_email_content(banking_job, profile)
         subj_cyp, body_cyp = build_email_content(cypress_job, profile)
 
-        self.assertEqual(len(body_bank.splitlines()), 6)
-        self.assertEqual(len(body_cyp.splitlines()), 6)
+        self.assertIn("Dear Priya Sharma,\n\n", body_bank)
+        self.assertIn("\n\nBest regards,\nSachidanand Pandey", body_bank)
+        self.assertEqual(body_bank.count("JIRA"), 1)
         self.assertLessEqual(len(body_bank), 750)
         self.assertLessEqual(len(body_cyp), 750)
         self.assertNotEqual(subj_bank, subj_cyp)
@@ -133,7 +134,7 @@ class TestPitchBuilder(unittest.TestCase):
         manual_job.skills = ["Manual/Regression", "JIRA/ALM"]
         manual_job.description = "3-5 years manual functional, exploratory, UAT, smoke and sanity testing."
         subj_manual, body_manual = build_email_content(manual_job, profile)
-        self.assertEqual(len(body_manual.splitlines()), 6)
+        self.assertEqual(body_manual.count("JIRA"), 1)
         self.assertIn("Immediate Joiner", subj_manual)
         self.assertIn("manual, functional", body_manual)
 
