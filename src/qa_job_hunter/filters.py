@@ -18,12 +18,14 @@ STRONG_QA_TITLE_RE = re.compile(
     r")\b"
 )
 
-# Broader software QA titles that require automation tool keywords in the description.
+# Broader software QA, Manual QA, and Software Test Engineer titles.
 BROAD_QA_TITLE_RE = re.compile(
     r"(?i)\b("
     r"qa\s+engineer|quality\s+(?:assurance\s+)?engineer|qe\s+engineer|"
-    r"quality\s+analyst|qa\s+analyst|qa\s+lead|test\s+engineer|testing\s+engineer|"
-    r"software\s+tester|qa\s+specialist"
+    r"quality\s+analyst|qa\s+analyst|qa\s+lead|software\s+test\s+engineer|"
+    r"test\s+engineer|testing\s+engineer|software\s+tester|qa\s+tester|"
+    r"manual\s+qa(?:\s+(?:engineer|tester|analyst|lead))?|manual\s+test(?:er|ing)?(?:\s+engineer)?|"
+    r"qa\s+specialist|test\s+analyst|quality\s+assurance\s+(?:tester|specialist|analyst)"
     r")\b"
 )
 
@@ -45,6 +47,9 @@ AUTOMATION_TECH_KEYWORDS: dict[str, re.Pattern[str]] = {
     "JMeter/Perf": re.compile(r"(?i)\b(?:jmeter|k6|gatling|locust|load\s+testing)\b"),
     "Robot Framework": re.compile(r"(?i)\brobot\s+framework\b"),
     "Katalon/Tosca": re.compile(r"(?i)\b(?:katalon|tosca)\b"),
+    "Manual/Regression": re.compile(r"(?i)\b(?:manual\s+testing|regression\s+testing|functional\s+testing|exploratory\s+testing)\b"),
+    "SQL/ETL": re.compile(r"(?i)\b(?:sql|etl\s+testing|data\s+validation)\b"),
+    "JIRA/ALM": re.compile(r"(?i)\b(?:jira|alm|test\s+plans?|test\s+cases?)\b"),
 }
 
 AUTOMATION_CONCEPT_RE = re.compile(
@@ -55,10 +60,15 @@ AUTOMATION_CONCEPT_RE = re.compile(
 NON_SOFTWARE_QA_RE = re.compile(
     r"(?i)\b(?:marketing\s+automation|sales\s+automation|industrial\s+automation|"
     r"plc\b|scada\b|warehouse\s+automation|building\s+automation|home\s+automation|"
-    r"gmp\b|fda\b|clinical\s+trial|food\s+safety|pharma(?:ceutical)?|cnc\b|welding)\b"
+    r"gmp\b|fda\b|clinical\s+trial|food\s+safety|pharma(?:ceutical)?|cnc\b|welding|"
+    r"manufacturing\s+quality|mechanical|civil\s+engineer|pcb\s+assembly|automotive\s+plant)\b"
 )
 
-MANUAL_QA_TITLE_RE = re.compile(r"(?i)\bmanual\b")
+SOFTWARE_QA_CONTEXT_RE = re.compile(
+    r"(?i)\b(?:software|web|mobile|app|application|api|qa|sdlc|stlc|agile|scrum|"
+    r"regression|smoke|sanity|bug|defect|jira|alm|test\s*case|test\s*plan|uat|"
+    r"selenium|cypress|playwright|appium|manual\s+testing|functional\s+testing|sql|browser)\b"
+)
 
 EXPERIENCE_RANGE_RE = re.compile(
     r"(?i)\b(\d{1,2}(?:\.\d+)?)\s*(?:-|–|—|to)\s*(\d{1,2}(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)\b"
@@ -227,7 +237,7 @@ def extract_skills(title: str, description_text: str, tags: list[str] | None = N
 
 
 def is_qa_automation_role(title: str, description_text: str, tags: list[str] | None = None) -> bool:
-    """Return True if the job is a software QA Automation / SDET role."""
+    """Return True if the job is a software QA (Automation, Manual, Software Test, or SDET) role."""
     clean_title = (title or "").strip()
     if not clean_title:
         return False
@@ -236,18 +246,23 @@ def is_qa_automation_role(title: str, description_text: str, tags: list[str] | N
     if NON_SOFTWARE_QA_RE.search(combined) and not STRONG_QA_TITLE_RE.search(clean_title):
         return False
 
-    if MANUAL_QA_TITLE_RE.search(clean_title) and not STRONG_QA_TITLE_RE.search(clean_title):
-        return False
-
     if STRONG_QA_TITLE_RE.search(clean_title):
         return True
 
     if BROAD_QA_TITLE_RE.search(clean_title):
-        has_tool = any(pattern.search(combined) for pattern in AUTOMATION_TECH_KEYWORDS.values())
-        return bool(has_tool or AUTOMATION_CONCEPT_RE.search(combined))
+        if description_text.strip():
+            return bool(
+                SOFTWARE_QA_CONTEXT_RE.search(combined)
+                or any(p.search(combined) for p in AUTOMATION_TECH_KEYWORDS.values())
+                or AUTOMATION_CONCEPT_RE.search(combined)
+            )
+        return True
 
-    # Fallback when title is generic ("Software Engineer") but tags/body clearly target SDET/QA automation.
-    if re.search(r"(?i)\b(?:sdet|test\s+automation\s+engineer|qa\s+automation\s+engineer)\b", description_text):
+    # Fallback when title is generic ("Software Engineer") but body clearly targets QA/SDET/Test Engineer.
+    if re.search(
+        r"(?i)\b(?:sdet|test\s+automation\s+engineer|qa\s+automation\s+engineer|software\s+test\s+engineer)\b",
+        description_text,
+    ):
         return True
     return False
 

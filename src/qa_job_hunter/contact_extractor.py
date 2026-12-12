@@ -15,6 +15,16 @@ from qa_job_hunter.models import ContactInfo
 
 EMAIL_RE = re.compile(r"\b[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,24}\b")
 
+# Obfuscated email patterns common on HN / recruiter posts: "hr [at] company [dot] com".
+OBFUSCATED_EMAIL_RE = re.compile(
+    r"(?i)\b([a-z0-9._%+\-]+)\s*(?:\[\s*at\s*\]|\(\s*at\s*\)|\s+at\s+)\s*"
+    r"([a-z0-9.\-]+)\s*(?:\[\s*dot\s*\]|\(\s*dot\s*\)|\s+dot\s+)\s*([a-z]{2,12})\b"
+)
+
+WHATSAPP_LINK_RE = re.compile(
+    r"(?i)(?:https?://)?(?:wa\.me/|api\.whatsapp\.com/send\?phone=)(\+?\d{10,15})"
+)
+
 # International numbers with explicit country calling code.
 INTL_PHONE_RE = re.compile(
     r"(?<!\d)"
@@ -229,6 +239,16 @@ def extract_contacts_from_text(
         cleaned = match.lower()
         if _is_valid_hr_email(cleaned) and cleaned not in info.emails:
             info.emails.append(cleaned)
+
+    for local, domain_name, tld in OBFUSCATED_EMAIL_RE.findall(text):
+        candidate = f"{local}@{domain_name}.{tld}".lower()
+        if _is_valid_hr_email(candidate) and candidate not in info.emails:
+            info.emails.append(candidate)
+
+    for wa_digits in WHATSAPP_LINK_RE.findall(raw_content):
+        norm = _normalize_phone(f"+{wa_digits.lstrip('+')}")
+        if norm and norm not in info.phones:
+            info.phones.append(norm)
 
     for match in INTL_PHONE_RE.findall(text):
         norm = _normalize_phone(match)

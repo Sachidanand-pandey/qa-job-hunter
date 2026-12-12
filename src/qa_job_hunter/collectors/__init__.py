@@ -5,6 +5,11 @@ from __future__ import annotations
 from qa_job_hunter.collectors.arbeitnow import ArbeitnowCollector
 from qa_job_hunter.collectors.ats_boards import ATSBoardsCollector
 from qa_job_hunter.collectors.base import BaseCollector
+from qa_job_hunter.collectors.community_boards import (
+    HNHiringCollector,
+    LandingJobsCollector,
+    WorkingNomadsCollector,
+)
 from qa_job_hunter.collectors.optional_apis import (
     AdzunaCollector,
     JSearchCollector,
@@ -28,6 +33,9 @@ def build_collectors(config: AppConfig) -> list[BaseCollector]:
         JobicyCollector(),
         RemoteOKCollector(),
         HimalayasCollector(),
+        HNHiringCollector(),
+        WorkingNomadsCollector(),
+        LandingJobsCollector(),
         ATSBoardsCollector(
             greenhouse_boards=config.greenhouse_boards,
             lever_boards=config.lever_boards,

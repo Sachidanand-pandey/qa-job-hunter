@@ -13,6 +13,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from qa_job_hunter.collectors.arbeitnow import ArbeitnowCollector  # noqa: E402
 from qa_job_hunter.collectors.ats_boards import ATSBoardsCollector  # noqa: E402
+from qa_job_hunter.collectors.community_boards import (  # noqa: E402
+    HNHiringCollector,
+    LandingJobsCollector,
+    WorkingNomadsCollector,
+)
 from qa_job_hunter.collectors.public_boards import RemoteOKCollector, RemotiveCollector  # noqa: E402
 from qa_job_hunter.collectors.rss_feeds import (  # noqa: E402
     RSSFeedsCollector,
@@ -208,6 +213,67 @@ class TestCollectors(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rss_res.jobs[0].company, "TestCorp")
         self.assertEqual(len(tg_res.jobs), 1)
         self.assertIn("hr@punetech.in", tg_res.jobs[0].description)
+
+    async def test_hn_workingnomads_and_landingjobs(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            url_str = str(request.url)
+            if "hn.algolia.com" in url_str and "tags=story" in url_str:
+                return httpx.Response(200, json={"hits": [{"objectID": "999"}]})
+            if "hn.algolia.com" in url_str:
+                return httpx.Response(
+                    200,
+                    json={
+                        "hits": [
+                            {
+                                "objectID": "1001",
+                                "author": "founder",
+                                "created_at": "2026-12-12T00:00:00Z",
+                                "comment_text": "CloudQA | REMOTE | QA Automation Engineer (3-5 yrs)<p>Email jobs@cloudqa.io",
+                            }
+                        ]
+                    },
+                )
+            if "workingnomads.com" in url_str:
+                return httpx.Response(
+                    200,
+                    json=[
+                        {
+                            "id": "wn1",
+                            "title": "Software Test Engineer",
+                            "company": "NomadCo",
+                            "location": "Worldwide",
+                            "description": "3-5 years manual and regression testing.",
+                            "url": "https://workingnomads.com/jobs/1",
+                        }
+                    ],
+                )
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "id": 77,
+                        "title": "QA Engineer",
+                        "company_name": "EuroApp",
+                        "locations": [{"city": "Lisbon", "country_code": "PT"}],
+                        "relocation": True,
+                        "description": "3-5 years Selenium & manual QA.",
+                        "url": "https://landing.jobs/offers/77",
+                    }
+                ],
+            )
+
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport) as client:
+            hn_res = await HNHiringCollector().collect(client)
+            wn_res = await WorkingNomadsCollector().collect(client)
+            lj_res = await LandingJobsCollector().collect(client)
+
+        self.assertEqual(len(hn_res.jobs), 1)
+        self.assertEqual(hn_res.jobs[0].company, "CloudQA")
+        self.assertEqual(len(wn_res.jobs), 1)
+        self.assertEqual(wn_res.jobs[0].title, "Software Test Engineer")
+        self.assertEqual(len(lj_res.jobs), 1)
+        self.assertTrue(lj_res.jobs[0].visa_hint)
 
 
 if __name__ == "__main__":

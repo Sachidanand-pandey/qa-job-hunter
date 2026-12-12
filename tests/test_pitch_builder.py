@@ -91,7 +91,10 @@ class TestPitchBuilder(unittest.TestCase):
         self.assertIn("📋 Copy HR Mail", button_texts)
         self.assertIn("💬 Send WhatsApp", button_texts)
         self.assertIn("📋 Copy HR No", button_texts)
-        self.assertIn("🔗 Apply / View Full Job", button_texts)
+        self.assertIn("🔗 Apply Job", button_texts)
+        self.assertIn("🔍 Find HR on LinkedIn", button_texts)
+        self.assertIn("Immediate Joiner", qs["su"][0])
+        self.assertIn("Immediate Joiner", qs["body"][0])
 
     def test_generates_unique_job_specific_mail_content(self) -> None:
         profile_path = Path(__file__).resolve().parents[1] / "config" / "candidate_profile.json"
@@ -116,8 +119,18 @@ class TestPitchBuilder(unittest.TestCase):
         self.assertNotEqual(subj_bank, subj_cyp)
         self.assertNotEqual(body_bank, body_cyp)
         self.assertIn("NatWest", body_bank)
+        self.assertIn("Immediate Joiner", body_bank)
         self.assertIn("Septa", body_cyp)
         self.assertIn("freelance/contract", body_cyp.lower())
+
+        manual_job = _sample_job()
+        manual_job.title = "Manual QA Software Test Engineer"
+        manual_job.company = "PureQuality"
+        manual_job.skills = ["Manual/Regression", "JIRA/ALM"]
+        manual_job.description = "3-5 years manual functional, exploratory, UAT, smoke and sanity testing."
+        subj_manual, body_manual = build_email_content(manual_job, profile)
+        self.assertIn("Immediate Joiner", subj_manual)
+        self.assertIn("manual and functional QA", body_manual)
 
 
 if __name__ == "__main__":

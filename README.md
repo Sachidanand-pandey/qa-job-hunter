@@ -21,14 +21,13 @@ It scans free public job APIs & company ATS boards, extracts any publicly posted
 
 ## Free Data Sources Included Out of the Box (Zero API Keys Required)
 
-- Matches **3–5 years** QA Automation / SDET roles (including **Freelance / Contract**, **India**, **Remote**, and **Visa-Sponsored Onsite**)
+- Matches **3–5 years** QA roles (**QA Automation, SDET, Manual Testing, Software Test Engineer, QA Engineer**) across **Freelance / Contract**, **India**, **Remote**, and **Visa-Sponsored Onsite**
 - Automatically filters out visa-sponsored / EU postings that require non-English/non-Hindi fluency (e.g., mandatory German C1 or Dutch) while keeping English-friendly roles (`SPOKEN_LANGUAGES=english,hindi` in `.env`)
-- **Arbeitnow API** (includes `visa_sponsorship=true` filter for EU/international relocation jobs)
+- **Arbeitnow API** & **Landing.jobs API** (EU/international relocation & visa-sponsored roles)
 - **Greenhouse, Lever & Ashby Public ATS Boards** (direct company career pages configured in `config/sources.json`)
-- **Remotive API** (Remote QA & Automation roles)
-- **Jobicy API** (Remote engineering & QA roles)
-- **RemoteOK API** (Remote tech & QA listings)
-- **Himalayas API** (Remote jobs with country/worldwide eligibility)
+- **Hacker News Who Is Hiring (Algolia API)** (high-signal comments often including direct hiring emails)
+- **Remotive**, **Jobicy**, **RemoteOK**, **Himalayas**, & **Working Nomads** (Remote QA, Manual, Test Engineer & Freelance roles)
+- **1-Tap `🔍 Find HR on LinkedIn`** button on job cards (opens LinkedIn People Search for Recruiters/HR at that company inside your logged-in LinkedIn session without bot scraping)
 - **Public RSS Feeds** (e.g., WeWorkRemotely) & optional **Public Telegram Job Channels** (`t.me/s/<channel>` configured in `config/sources.json`)
 
 ### Optional Free-Tier API Keys (for Even Broader India / Naukri / LinkedIn / Google Jobs Coverage)

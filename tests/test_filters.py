@@ -18,9 +18,12 @@ from qa_job_hunter.models import JobCategory, RawJob  # noqa: E402
 
 
 class TestFilters(unittest.TestCase):
-    def test_role_matching_accepts_qa_automation_and_sdet(self) -> None:
+    def test_role_matching_accepts_qa_automation_manual_and_software_test(self) -> None:
         self.assertTrue(is_qa_automation_role("Senior QA Automation Engineer", "Playwright and Java"))
         self.assertTrue(is_qa_automation_role("SDET II", "Build API and UI test automation"))
+        self.assertTrue(is_qa_automation_role("Software Test Engineer", "Functional and regression testing of web apps."))
+        self.assertTrue(is_qa_automation_role("Manual QA Tester", "Execute manual test cases, JIRA, regression & UAT."))
+        self.assertTrue(is_qa_automation_role("Senior QA Engineer (Manual)", "API testing and regression suites."))
         self.assertTrue(
             is_qa_automation_role(
                 "QA Engineer",
@@ -28,17 +31,14 @@ class TestFilters(unittest.TestCase):
             )
         )
 
-    def test_role_matching_rejects_non_software_and_manual_only(self) -> None:
+    def test_role_matching_rejects_non_software_roles(self) -> None:
         self.assertFalse(is_qa_automation_role("Marketing Automation Specialist", "HubSpot campaigns"))
         self.assertFalse(is_qa_automation_role("Industrial Automation Engineer", "PLC SCADA systems"))
         self.assertFalse(
             is_qa_automation_role("QA Specialist", "GMP pharmaceutical compliance and FDA audits")
         )
         self.assertFalse(
-            is_qa_automation_role("Manual QA Tester", "Execute manual test cases in spreadsheets only.")
-        )
-        self.assertFalse(
-            is_qa_automation_role("Senior QA Engineer (Manual)", "API testing and CI/CD awareness.")
+            is_qa_automation_role("Manufacturing Quality Engineer", "CNC welding inspection")
         )
 
     def test_experience_matching_3_to_5_years(self) -> None:

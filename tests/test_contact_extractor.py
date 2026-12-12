@@ -59,6 +59,15 @@ class TestContactExtractor(unittest.TestCase):
         self.assertIn("talent@euroqa.de", info.emails)
         self.assertIn("+49305556677", info.phones)
 
+    def test_extracts_obfuscated_emails_and_whatsapp_links(self) -> None:
+        raw_post = (
+            "Reach HR via hr [at] mytechindia [dot] in or message "
+            "<a href='https://wa.me/919876501234'>WhatsApp HR</a>"
+        )
+        info = extract_contacts_from_text(raw_post)
+        self.assertIn("hr@mytechindia.in", info.emails)
+        self.assertIn("+919876501234", info.phones)
+
 
 if __name__ == "__main__":
     unittest.main()

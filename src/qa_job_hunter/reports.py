@@ -18,6 +18,7 @@ from qa_job_hunter.pitch_builder import (
     CandidateProfile,
     build_email_content,
     build_job_inline_keyboard,
+    build_linkedin_hr_search_url,
 )
 from qa_job_hunter.telegram_client import TelegramMessage
 
@@ -316,8 +317,14 @@ def _format_job_card_html(
     lines.append(f"   📧 <b>HR Mail:</b> {hr_mail}")
     lines.append(f"   📝 <b>Description:</b> {desc_snippet}")
 
+    links: list[str] = []
     if apply_url:
-        lines.append(f'   🔗 <a href="{apply_url}">Apply / View Full Job</a> ({html.escape(job.source)})')
+        links.append(f'<a href="{apply_url}">Apply / View Full Job</a> ({html.escape(job.source)})')
+    li_url = build_linkedin_hr_search_url(job.company)
+    if li_url:
+        links.append(f'<a href="{html.escape(li_url, quote=True)}">🔍 Find HR on LinkedIn</a>')
+    if links:
+        lines.append("   🔗 " + " | ".join(links))
     return "\n".join(lines)
 
 
