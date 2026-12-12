@@ -48,9 +48,12 @@ CONTACT_CONTEXT_RE = re.compile(
 )
 
 RECRUITER_NAME_RE = re.compile(
-    r"(?i)\b(?:recruiter|talent\s*(?:acquisition|partner|lead|specialist)|"
-    r"recruiting\s*(?:lead|manager|partner)|hr\s*(?:contact|manager|lead|partner)?|"
-    r"contact\s*person|point\s*of\s*contact|hiring\s*manager)"
+    r"(?i)\b(?:recruiter|"
+    r"talent[ \t]*acquisition(?:[ \t]+(?:lead|partner|specialist|manager|coordinator))?|"
+    r"talent[ \t]*(?:partner|lead|specialist)|"
+    r"recruiting[ \t]*(?:lead|manager|partner)|"
+    r"hr[ \t]*(?:contact|manager|lead|partner)?|"
+    r"contact[ \t]*person|point[ \t]*of[ \t]*contact|hiring[ \t]*manager)"
     r"[ \t]*[:\-][ \t]*"
     r"([A-Z][a-zA-Z'.\-]{1,20}(?:[ \t]+[A-Z][a-zA-Z'.\-]{1,20}){1,2})"
 )
