@@ -11,7 +11,7 @@ from urllib.parse import quote, urlencode
 
 from qa_job_hunter.models import JobCategory, JobListing
 
-MAX_GMAIL_URL_LENGTH = 950
+MAX_GMAIL_URL_LENGTH = 1150
 MAX_WHATSAPP_URL_LENGTH = 900
 
 

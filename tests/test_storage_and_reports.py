@@ -146,8 +146,8 @@ class TestStorageAndReports(unittest.TestCase):
             self.assertTrue(any('<pre><code class="language-text">' in p.text for p in button_payloads))
 
             combined_payloads_text = "\n".join(p.text for p in payloads)
-            self.assertEqual(combined_payloads_text.count("talent@nordic.de"), 1)
-            self.assertEqual(combined_payloads_text.count("hr@bangalore.in"), 1)
+            self.assertEqual(combined_payloads_text.count("NordicTech GmbH"), 1)
+            self.assertEqual(combined_payloads_text.count("BangaloreSoft"), 1)
             self.assertEqual(combined_payloads_text.count("RemoteOnlyCorp"), 1)
             self.assertNotIn("Find HR on LinkedIn", combined_payloads_text)
 

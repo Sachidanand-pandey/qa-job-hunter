@@ -61,7 +61,7 @@ class TestPitchBuilder(unittest.TestCase):
         gmail_url = build_gmail_compose_url(job, profile)
         self.assertTrue(gmail_url.startswith("https://mail.google.com/mail/u/0/?"))
         self.assertNotIn(" ", gmail_url)
-        self.assertLessEqual(len(gmail_url), 950)
+        self.assertLessEqual(len(gmail_url), 1150)
 
         parsed = urlparse(gmail_url)
         qs = parse_qs(parsed.query)
