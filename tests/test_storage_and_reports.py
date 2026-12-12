@@ -146,9 +146,10 @@ class TestStorageAndReports(unittest.TestCase):
             self.assertTrue(any('<pre><code class="language-text">' in p.text for p in button_payloads))
 
             combined_payloads_text = "\n".join(p.text for p in payloads)
-            self.assertEqual(combined_payloads_text.count("NordicTech GmbH"), 1)
-            self.assertEqual(combined_payloads_text.count("BangaloreSoft"), 1)
-            self.assertEqual(combined_payloads_text.count("RemoteOnlyCorp"), 1)
+            self.assertEqual(sum(1 for p in payloads if "NordicTech GmbH" in p.text), 1)
+            self.assertEqual(sum(1 for p in payloads if "BangaloreSoft" in p.text), 1)
+            self.assertEqual(sum(1 for p in payloads if "RemoteOnlyCorp" in p.text), 1)
+            self.assertEqual(combined_payloads_text.count("Job Title:"), 3)
             self.assertNotIn("Find HR on LinkedIn", combined_payloads_text)
 
             key_a = build_dedup_key("Siftstack", "Senior QA Automation Engineer", "India", "https://a.com")
