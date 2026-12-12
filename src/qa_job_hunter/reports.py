@@ -326,14 +326,15 @@ def _format_email_preview_block(
     profile: CandidateProfile,
     max_body_chars: int = 1200,
 ) -> str:
-    """Format an expandable Telegram blockquote containing the ready-to-copy email draft."""
+    """Format a Telegram copyable code block containing the tailored email draft for this job."""
     subject, body = build_email_content(job, profile)
     safe_body = body if len(body) <= max_body_chars else body[:max_body_chars].rstrip() + "..."
+    email_text = f"Subject: {subject}\n\n{safe_body}"
     return (
-        "<blockquote expandable>"
-        f"<b>Subject:</b> {html.escape(subject)}\n\n"
-        f"{html.escape(safe_body)}"
-        "</blockquote>"
+        '✉️ <b>Tailored Email Content (tap Copy on box):</b>\n'
+        '<pre><code class="language-text">'
+        f"{html.escape(email_text)}"
+        "</code></pre>"
     )
 
 
@@ -345,14 +346,18 @@ def format_hr_card_with_preview(
     profile: CandidateProfile,
     hr_header: str = "",
 ) -> str:
-    """Combine a job card and its expandable email draft without ever truncating open HTML tags."""
+    """Combine a job card and its copyable tailored email draft within Telegram length limits."""
     card = _format_job_card_html(index, job, exp_window=exp_window)
     prefix = f"👤 <b>HR Contact:</b> {html.escape(hr_header)}\n\n" if hr_header else ""
     preview = _format_email_preview_block(job, profile)
     full_text = f"{prefix}{card}\n\n{preview}"
     if len(full_text) <= TELEGRAM_MESSAGE_LIMIT:
         return full_text
-    # Fall back safely to card-only if combined text exceeds Telegram's limit.
+    # Shrink preview body if needed so the closing code/pre tags are never sliced off.
+    tighter_preview = _format_email_preview_block(job, profile, max_body_chars=500)
+    tighter_text = f"{prefix}{card}\n\n{tighter_preview}"
+    if len(tighter_text) <= TELEGRAM_MESSAGE_LIMIT:
+        return tighter_text
     return f"{prefix}{card}"[:TELEGRAM_MESSAGE_LIMIT]
 
 
@@ -552,7 +557,20 @@ def format_telegram_payloads(
             f"{section_title} (showing {min(len(section_jobs), max_per_category)} of {len(section_jobs)})"
         )
         for idx, job in enumerate(section_jobs[:max_per_category], start=1):
-            text_blocks.append(_format_job_card_html(idx, job, exp_window=exp_window))
+            card_html = _format_job_card_html(idx, job, exp_window=exp_window)
+            # Include a collapsed copyable tailored email draft for non-HR jobs too.
+            if not job.has_hr_contact:
+                subj, body = build_email_content(job, profile)
+                compact_draft = f"Subject: {subj}\n\n{body}"
+                if len(compact_draft) > 850:
+                    compact_draft = compact_draft[:850].rstrip() + "..."
+                card_html += (
+                    "\n<blockquote expandable>"
+                    '<pre><code class="language-text">'
+                    f"{html.escape(compact_draft)}"
+                    "</code></pre></blockquote>"
+                )
+            text_blocks.append(card_html)
 
     if not jobs:
         text_blocks.append(f"No new matching QA Automation ({exp_window} yrs) jobs were found in this run.")

@@ -15,7 +15,12 @@ MAX_GMAIL_URL_LENGTH = 950
 MAX_WHATSAPP_URL_LENGTH = 900
 
 
-def _strict_quote(value: str, safe: str = "", encoding: str | None = None, errors: str | None = None) -> str:
+def _strict_quote(
+    value: str,
+    safe: str = "",
+    encoding: str | None = None,
+    errors: str | None = None,
+) -> str:
     return quote(str(value), safe="")
 
 
@@ -41,17 +46,20 @@ class CandidateProfile:
             "Cucumber (BDD)",
             "Page Object Model",
             "SQL / ETL Data Validation",
+            "JIRA",
+            "Micro Focus ALM",
+            "Git / GitLab / GitHub",
         ]
     )
     domains: list[str] = field(
         default_factory=lambda: [
             "Banking (NatWest)",
-            "Government / Taxation",
-            "Real Estate",
-            "B2B E-Procurement",
+            "Government / Taxation (Income Tax AO Portal)",
+            "Real Estate (Batch Leads)",
+            "B2B E-Procurement (Septa / Gloopro)",
         ]
     )
-    education: str = "MCA (IGNOU, 2025)"
+    education: str = "MCA (IGNOU, 2025), BCA (2022)"
     notice_period_or_availability: str = "Available to discuss and share resume immediately"
 
 
@@ -79,7 +87,7 @@ def load_candidate_profile(profile_path: Path) -> CandidateProfile:
     )
 
 
-def _matching_resume_highlights(job: JobListing, profile: CandidateProfile) -> str:
+def _matching_resume_highlights(job: JobListing, profile: CandidateProfile) -> list[str]:
     """Select relevant skills from the candidate's actual resume matching the job."""
     job_text = f"{job.title} {' '.join(job.skills)} {job.description}".lower()
     matched: list[str] = []
@@ -88,54 +96,114 @@ def _matching_resume_highlights(job: JobListing, profile: CandidateProfile) -> s
         if base_token and base_token in job_text:
             matched.append(skill)
     if not matched:
-        matched = profile.core_skills[:5]
+        matched = list(profile.core_skills[:5])
     else:
         for fallback in ("Selenium WebDriver", "Java", "Cypress", "Cucumber (BDD)", "TestNG"):
             if fallback not in matched and len(matched) < 5:
                 matched.append(fallback)
-    return ", ".join(matched[:6])
+    return matched[:6]
+
+
+def _pick_relevant_project_narrative(job: JobListing) -> str:
+    """Select the resume project highlight that best aligns with the target job."""
+    blob = f"{job.title} {' '.join(job.skills)} {job.description}".lower()
+
+    if any(k in blob for k in ("bank", "fintech", "payment", "finance", "insurance", "trading")):
+        return (
+            "In my Infosys NatWest banking project, I automated retail and corporate banking payment "
+            "flows using Selenium WebDriver, Java, and Cucumber (BDD/Gherkin) with regression suites "
+            "maintained in GitLab."
+        )
+    if any(k in blob for k in ("cypress", "javascript", "typescript", "playwright", "ecommerce", "e-commerce", "b2b", "procurement", "frontend")):
+        return (
+            "At Fleek IT Solutions (Septa B2B E-Procurement), I automated critical smoke and regression "
+            "workflows using Cypress with JavaScript—building reusable custom commands and fixtures—alongside "
+            "my Selenium WebDriver & Java framework experience at Infosys."
+        )
+    if any(k in blob for k in ("etl", "sql", "data validation", "analytics", "database", "warehouse", "bi", "reporting")):
+        return (
+            "On the US Real Estate Batch Leads platform at Fleek IT Solutions, I combined Selenium WebDriver "
+            "(Java) UI automation with SQL/ETL data validation (record counts, mapping, and null/duplicate "
+            "checks) for analytics and KPI workflows."
+        )
+    if any(k in blob for k in ("tax", "government", "compliance", "testng", "alm", "enterprise")):
+        return (
+            "Most recently at Infosys (Income Tax AO Portal), I built and executed Selenium WebDriver, Java, "
+            "and TestNG automation suites for high-volume compliance workflows, tracking defects in Micro Focus ALM."
+        )
+    return (
+        "Across Infosys (AO Portal & NatWest Banking) and Fleek IT Solutions (Batch Leads & Septa B2B), "
+        "I have built maintainable automation suites in Selenium WebDriver (Java, TestNG, Cucumber BDD) and "
+        "Cypress (JavaScript) while owning regression, smoke, and SQL/ETL validation cycles."
+    )
+
+
+def _job_specific_focus_line(job: JobListing, profile: CandidateProfile) -> str:
+    """Create a job-specific technical alignment sentence reflecting the posting's requirements."""
+    blob = f"{job.title} {' '.join(job.skills)} {job.description}".lower()
+    matched_skills = _matching_resume_highlights(job, profile)
+    skills_str = ", ".join(matched_skills)
+
+    extra_notes: list[str] = []
+    if "playwright" in blob or "python" in blob:
+        extra_notes.append(
+            "building on my Cypress/JavaScript and Selenium/Java foundation to adapt quickly to your stack"
+        )
+    if any(k in blob for k in ("api", "restassured", "postman")):
+        extra_notes.append("supporting end-to-end UI, functional, and integration regression coverage")
+    if any(k in blob for k in ("ci/cd", "jenkins", "github actions", "gitlab")):
+        extra_notes.append("integrating automated regression runs with Git/GitLab CI pipelines")
+    if any(k in blob for k in ("ai", "copilot", "llm", "genai")):
+        extra_notes.append("leveraging GitHub Copilot, Claude, and ChatGPT to accelerate test design and debugging")
+
+    if extra_notes:
+        return f"My core stack covers {skills_str}, while {'; '.join(extra_notes[:2])}."
+    return f"My core stack covers {skills_str}, plus Page Object Model, JIRA, Micro Focus ALM, and Git/GitLab."
 
 
 def _role_context_sentence(job: JobListing) -> str:
     if job.is_freelance or job.category == JobCategory.FREELANCE:
-        return "I am available for freelance/contract engagements and can contribute immediately."
+        return "I am available for freelance/contract engagements and can contribute immediately to your QA roadmap."
     if job.visa_sponsored or job.category == JobCategory.VISA_ONSITE:
         return (
-            f"I am open to relocating onsite to {job.country or 'your location'} "
-            "with visa sponsorship."
+            f"Having delivered QA automation for US, UK, and global clients, I am ready to relocate "
+            f"onsite to {job.country or 'your location'} with visa sponsorship."
         )
     if job.category == JobCategory.REMOTE:
-        return "I am experienced working in distributed Agile teams and open to remote roles."
-    return f"I am very interested in this {job.work_mode.lower()} opportunity in {job.location or 'India'}."
+        return "I have worked closely with distributed Agile teams across time zones and am comfortable in a remote setup."
+    return f"I am excited about this {job.work_mode.lower()} opportunity in {job.location or 'India'} and available to discuss immediately."
 
 
 def build_email_content(job: JobListing, profile: CandidateProfile) -> tuple[str, str]:
-    """Create a concise, tailored email subject and body grounded in the candidate's resume."""
+    """Create unique, resume-grounded email subject and body tailored per job."""
     company = (job.company or "your team").strip()
     greeting = f"Dear {job.hr_name}," if job.hr_name else "Dear Hiring Team,"
-    skills_line = _matching_resume_highlights(job, profile)
+    project_story = _pick_relevant_project_narrative(job)
+    tech_line = _job_specific_focus_line(job, profile)
     context_line = _role_context_sentence(job)
 
-    subject = (
-        f"Application for {job.title} - {profile.full_name} "
-        f"({profile.experience_years} Yrs QA Automation)"
-    )
+    if job.is_freelance or job.category == JobCategory.FREELANCE:
+        subject = f"Freelance QA Automation Application: {job.title} | {profile.full_name} ({profile.experience_years} Yrs)"
+    elif job.visa_sponsored or job.category == JobCategory.VISA_ONSITE:
+        subject = f"{job.title} ({job.country or 'Visa Relocation'}) - {profile.full_name} ({profile.experience_years} Yrs QA)"
+    else:
+        subject = f"Application for {job.title} at {company} - {profile.full_name} ({profile.experience_years} Yrs QA Automation)"
 
     body_lines = [
         greeting,
         "",
-        f"I hope you are doing well. I am writing to apply for the {job.title} role at {company}.",
-        "",
         (
-            f"I am a {profile.headline} with {profile.experience_years} years of experience "
-            f"across {profile.current_company} and {profile.previous_company}, working on "
-            "Banking (NatWest), Government/Taxation (Income Tax AO Portal), Real Estate, and B2B E-Procurement projects."
+            f"I am writing to apply for the {job.title} position at {company}"
+            f"{f' ({job.location})' if job.location else ''}. "
+            f"I bring {profile.experience_years} years of QA Automation and Manual Testing experience "
+            f"as a {profile.headline} ({profile.education})."
         ),
         "",
-        f"Key hands-on skills relevant to this role: {skills_line}, plus SQL/ETL data validation, JIRA, Micro Focus ALM, and Git/GitLab.",
+        project_story,
+        tech_line,
         context_line,
         "",
-        "I have attached my resume for your review and would welcome a brief conversation.",
+        "I have attached my resume for your review and would welcome the chance to discuss how I can add value to your QA team.",
         "",
         "Best regards,",
         profile.full_name,
@@ -147,17 +215,16 @@ def build_email_content(job: JobListing, profile: CandidateProfile) -> tuple[str
 
 
 def build_compact_email_content(job: JobListing, profile: CandidateProfile) -> tuple[str, str]:
-    """Create a compact tailored subject and body that fits comfortably inside URL limits."""
+    """Create a compact job-specific subject and body that fits comfortably inside URL limits."""
     company = (job.company or "your team").strip()
     greeting = f"Dear {job.hr_name}," if job.hr_name else "Dear Hiring Team,"
-    skills_line = _matching_resume_highlights(job, profile)
+    skills_str = ", ".join(_matching_resume_highlights(job, profile)[:4])
     context_line = _role_context_sentence(job)
-    subject = f"Application: {job.title[:65]} - {profile.full_name} ({profile.experience_years} Yrs QA)"
+    subject = f"Application: {job.title[:60]} at {company[:25]} - {profile.full_name}"
     body = (
         f"{greeting}\n\n"
-        f"I am applying for the {job.title} role at {company}. "
-        f"I have {profile.experience_years} yrs of QA Automation experience ({skills_line}) "
-        f"at {profile.current_company} & {profile.previous_company}.\n"
+        f"Applying for {job.title} at {company}. "
+        f"{profile.experience_years} yrs QA Automation ({skills_str}) at {profile.current_company} & {profile.previous_company}.\n"
         f"{context_line}\n\n"
         "Please find my resume attached.\n\n"
         f"Regards,\n{profile.full_name}\n{profile.phone} | {profile.email}"
@@ -226,7 +293,7 @@ def build_whatsapp_url(
 
     greeting = f"Hi {job.hr_name}," if job.hr_name else "Hi,"
     company = (job.company or "your company").strip()
-    skills_line = _matching_resume_highlights(job, profile)
+    skills_line = ", ".join(_matching_resume_highlights(job, profile)[:4])
     text = (
         f"{greeting} I saw the {job.title} opening at {company} ({job.location or job.work_mode}). "
         f"I have {profile.experience_years} yrs of QA Automation experience ({skills_line}) "

@@ -139,7 +139,7 @@ class TestStorageAndReports(unittest.TestCase):
             self.assertIn("✉️ Send Gmail (Web)", all_buttons)
             self.assertIn("📋 Copy HR Mail", all_buttons)
             self.assertIn("💬 Send WhatsApp", all_buttons)
-            self.assertTrue(any("<blockquote expandable>" in p.text for p in button_payloads))
+            self.assertTrue(any('<pre><code class="language-text">' in p.text for p in button_payloads))
 
     def test_legacy_db_migrates_cleanly(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

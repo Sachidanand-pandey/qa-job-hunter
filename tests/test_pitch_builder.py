@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from qa_job_hunter.models import JobCategory, JobListing  # noqa: E402
 from qa_job_hunter.pitch_builder import (  # noqa: E402
+    build_email_content,
     build_gmail_compose_url,
     build_job_inline_keyboard,
     build_whatsapp_url,
@@ -91,6 +92,32 @@ class TestPitchBuilder(unittest.TestCase):
         self.assertIn("💬 Send WhatsApp", button_texts)
         self.assertIn("📋 Copy HR No", button_texts)
         self.assertIn("🔗 Apply / View Full Job", button_texts)
+
+    def test_generates_unique_job_specific_mail_content(self) -> None:
+        profile_path = Path(__file__).resolve().parents[1] / "config" / "candidate_profile.json"
+        profile = load_candidate_profile(profile_path)
+
+        banking_job = _sample_job()
+        banking_job.title = "SDET - Banking Payments"
+        banking_job.company = "FinBank"
+        banking_job.description = "Banking payments automation with Selenium, Java, and Cucumber BDD."
+
+        cypress_job = _sample_job()
+        cypress_job.title = "Freelance QA Automation (Cypress)"
+        cypress_job.company = "ShopEcom"
+        cypress_job.category = JobCategory.FREELANCE
+        cypress_job.is_freelance = True
+        cypress_job.skills = ["Cypress", "JavaScript/TS"]
+        cypress_job.description = "E-commerce B2B automation in Cypress and JavaScript."
+
+        subj_bank, body_bank = build_email_content(banking_job, profile)
+        subj_cyp, body_cyp = build_email_content(cypress_job, profile)
+
+        self.assertNotEqual(subj_bank, subj_cyp)
+        self.assertNotEqual(body_bank, body_cyp)
+        self.assertIn("NatWest", body_bank)
+        self.assertIn("Septa", body_cyp)
+        self.assertIn("freelance/contract", body_cyp.lower())
 
 
 if __name__ == "__main__":
