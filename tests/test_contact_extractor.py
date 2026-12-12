@@ -6,9 +6,15 @@ from pathlib import Path
 import sys
 import unittest
 
+import httpx
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from qa_job_hunter.contact_extractor import extract_contacts_from_text  # noqa: E402
+from qa_job_hunter.contact_extractor import (  # noqa: E402
+    extract_company_origin,
+    extract_contacts_from_text,
+    fetch_company_recruiting_contacts,
+)
 
 
 class TestContactExtractor(unittest.TestCase):
@@ -62,11 +68,45 @@ class TestContactExtractor(unittest.TestCase):
     def test_extracts_obfuscated_emails_and_whatsapp_links(self) -> None:
         raw_post = (
             "Reach HR via hr [at] mytechindia [dot] in or message "
-            "<a href='https://wa.me/919876501234'>WhatsApp HR</a>"
+            "<a href='https://wa.me/919876501234'>WhatsApp HR</a> "
+            "(ignore support@jobicy.com and sales@mytechindia.in)."
         )
         info = extract_contacts_from_text(raw_post)
         self.assertIn("hr@mytechindia.in", info.emails)
+        self.assertNotIn("support@jobicy.com", info.emails)
+        self.assertNotIn("sales@mytechindia.in", info.emails)
         self.assertIn("+919876501234", info.phones)
+
+
+class TestCompanyContactDiscovery(unittest.IsolatedAsyncioTestCase):
+    async def test_discovers_company_careers_talent_email(self) -> None:
+        ats_html = (
+            '<html><body><a href="https://www.linkedin.com/company/acmetech">LI</a>'
+            '<a href="https://acmetech.io/about">About AcmeTech</a></body></html>'
+        )
+        origin = extract_company_origin(ats_html, "https://jobs.ashbyhq.com/acmetech/123")
+        self.assertEqual(origin, "https://acmetech.io")
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/careers":
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/html"},
+                    text=(
+                        "<p>Talent Acquisition Lead: Riya Verma</p>"
+                        "<p>Email <a href='mailto:talent@acmetech.io'>talent@acmetech.io</a> "
+                        "or sales@acmetech.io</p>"
+                    ),
+                )
+            return httpx.Response(404)
+
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport) as client:
+            assert origin is not None
+            info = await fetch_company_recruiting_contacts(client, origin)
+
+        self.assertEqual(info.emails, ["talent@acmetech.io"])
+        self.assertEqual(info.recruiter_name, "Riya Verma")
 
 
 if __name__ == "__main__":

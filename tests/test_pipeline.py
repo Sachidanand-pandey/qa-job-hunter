@@ -17,8 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from qa_job_hunter.bot import QATelegramBot  # noqa: E402
 from qa_job_hunter.collectors.base import BaseCollector, CollectorResult  # noqa: E402
 from qa_job_hunter.config import AppConfig, load_config  # noqa: E402
-from qa_job_hunter.models import RawJob  # noqa: E402
-from qa_job_hunter.pipeline import run_pipeline  # noqa: E402
+from qa_job_hunter.models import JobCategory, JobListing, RawJob  # noqa: E402
+from qa_job_hunter.pipeline import _enrich_missing_contacts, run_pipeline  # noqa: E402
 
 
 class _FakeCollector(BaseCollector):
@@ -140,6 +140,49 @@ class TestPipelineAndBot(unittest.IsolatedAsyncioTestCase):
             with patch.dict(os.environ, {"DAILY_RUN_TIME": "5:40"}, clear=True):
                 cfg_short = load_config(project_root=root, env_file=root / ".env")
                 self.assertEqual(cfg_short.daily_run_time, "05:40")
+
+    async def test_enrich_missing_contacts_checks_company_careers(self) -> None:
+        job = JobListing(
+            dedup_key="enrich-1",
+            source="Ashby:acme",
+            external_id="1",
+            title="QA Engineer",
+            company="AcmeCloud",
+            location="Bengaluru, India",
+            country="India",
+            category=JobCategory.INDIA,
+            work_mode="Onsite",
+            visa_sponsored=False,
+            experience_text="3-5 yrs",
+            min_exp_years=3.0,
+            max_exp_years=5.0,
+            experience_match="Exact",
+            apply_url="https://jobs.ashbyhq.com/acmecloud/1",
+        )
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            url = str(request.url)
+            if "ashbyhq.com" in url:
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/html"},
+                    text='<a href="https://acmecloud.io">AcmeCloud</a>',
+                )
+            if url == "https://acmecloud.io/careers":
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/html"},
+                    text="Talent Acquisition: Neha Kapoor - talent@acmecloud.io | +91 9811100099",
+                )
+            return httpx.Response(404)
+
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport) as client:
+            await _enrich_missing_contacts(client, [job], max_pages=5)
+
+        self.assertEqual(job.hr_emails, ["talent@acmecloud.io"])
+        self.assertEqual(job.hr_phones, ["+919811100099"])
+        self.assertEqual(job.hr_name, "Neha Kapoor")
 
 
 if __name__ == "__main__":

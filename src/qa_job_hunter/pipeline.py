@@ -13,9 +13,14 @@ import httpx
 from qa_job_hunter.collectors import build_collectors
 from qa_job_hunter.collectors.base import DEFAULT_HEADERS, CollectorResult
 from qa_job_hunter.config import AppConfig, resolve_timezone
-from qa_job_hunter.contact_extractor import extract_contacts_from_text, fetch_page_contacts
+from qa_job_hunter.contact_extractor import (
+    extract_company_origin,
+    extract_contacts_from_text,
+    fetch_company_recruiting_contacts,
+    fetch_page_contacts,
+)
 from qa_job_hunter.filters import evaluate_raw_job
-from qa_job_hunter.models import JobCategory, JobListing, build_dedup_key
+from qa_job_hunter.models import ContactInfo, JobCategory, JobListing, build_dedup_key
 from qa_job_hunter.reports import (
     export_csv_report,
     export_excel_report,
@@ -71,11 +76,24 @@ async def _enrich_missing_contacts(
     if not targets:
         return
     semaphore = asyncio.Semaphore(5)
+    company_cache: dict[str, ContactInfo] = {}
+    cache_locks: dict[str, asyncio.Lock] = {}
 
     async def enrich_one(job: JobListing) -> None:
         url = job.apply_url or job.source_url
         async with semaphore:
-            page_info = await fetch_page_contacts(client, url)
+            page_info, raw_html = await fetch_page_contacts(client, url)
+
+        if not page_info.has_direct_contact:
+            origin = extract_company_origin(raw_html or job.description, url)
+            if origin:
+                lock = cache_locks.setdefault(origin, asyncio.Lock())
+                async with lock:
+                    if origin not in company_cache:
+                        async with semaphore:
+                            company_cache[origin] = await fetch_company_recruiting_contacts(client, origin)
+                    page_info.merge(company_cache[origin])
+
         if page_info.emails:
             for email in page_info.emails:
                 if email not in job.hr_emails:

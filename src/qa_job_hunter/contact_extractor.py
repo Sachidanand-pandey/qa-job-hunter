@@ -6,7 +6,7 @@ import html
 import json
 import re
 from typing import Any
-from urllib.parse import unquote
+from urllib.parse import unquote, urljoin, urlparse
 
 from bs4 import BeautifulSoup
 import httpx
@@ -48,7 +48,9 @@ CONTACT_CONTEXT_RE = re.compile(
 )
 
 RECRUITER_NAME_RE = re.compile(
-    r"(?i)\b(?:recruiter|hr[ \t]*contact|contact[ \t]*person|point[ \t]*of[ \t]*contact|hiring[ \t]*manager|talent[ \t]*partner)"
+    r"(?i)\b(?:recruiter|talent\s*(?:acquisition|partner|lead|specialist)|"
+    r"recruiting\s*(?:lead|manager|partner)|hr\s*(?:contact|manager|lead|partner)?|"
+    r"contact\s*person|point\s*of\s*contact|hiring\s*manager)"
     r"[ \t]*[:\-][ \t]*"
     r"([A-Z][a-zA-Z'.\-]{1,20}(?:[ \t]+[A-Z][a-zA-Z'.\-]{1,20}){1,2})"
 )
@@ -73,6 +75,19 @@ IGNORED_EMAIL_LOCAL_PARTS = {
     "accessibility",
     "compliance",
     "webmaster",
+    "sales",
+    "marketing",
+    "billing",
+    "invoice",
+    "press",
+    "media",
+    "pr",
+    "investors",
+    "investor",
+    "partnerships",
+    "support",
+    "help",
+    "feedback",
 }
 
 IGNORED_EMAIL_DOMAINS = {
@@ -88,7 +103,62 @@ IGNORED_EMAIL_DOMAINS = {
     "schema.org",
     "w3.org",
     "placeholder.com",
+    "arbeitnow.com",
+    "arbeitnow.nl",
+    "jobicy.com",
+    "remotive.com",
+    "remoteok.com",
+    "himalayas.app",
+    "workingnomads.com",
+    "landing.jobs",
+    "greenhouse.io",
+    "lever.co",
+    "ashbyhq.com",
+    "weworkremotely.com",
+    "adzuna.com",
 }
+
+NON_COMPANY_HOST_KEYWORDS = (
+    "greenhouse.io",
+    "lever.co",
+    "ashbyhq.com",
+    "arbeitnow.",
+    "jobicy.com",
+    "remotive.com",
+    "remoteok.com",
+    "himalayas.app",
+    "workingnomads.com",
+    "landing.jobs",
+    "weworkremotely.com",
+    "linkedin.com",
+    "twitter.com",
+    "x.com",
+    "facebook.com",
+    "instagram.com",
+    "youtube.com",
+    "github.com",
+    "t.me",
+    "wa.me",
+    "google.com",
+    "googletagmanager.com",
+    "apple.com",
+    "play.google.com",
+    "cloudflare.com",
+    "w3.org",
+    "schema.org",
+)
+
+RECRUITING_EMAIL_PREFIXES = (
+    "hr@",
+    "recruit",
+    "talent",
+    "careers@",
+    "career@",
+    "jobs@",
+    "hiring@",
+    "people@",
+    "ta@",
+)
 
 ASSET_EXTENSIONS = (".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".css", ".js", ".woff", ".woff2")
 
@@ -272,9 +342,8 @@ def extract_contacts_from_text(
         info.recruiter_name = name_match.group(1).strip()
 
     # Prioritize HR/recruiting mailboxes ahead of generic info@ addresses.
-    priority_prefixes = ("hr@", "recruit", "talent", "careers@", "jobs@", "hiring@", "people@")
     info.emails.sort(
-        key=lambda addr: (0 if addr.startswith(priority_prefixes) else 1, addr)
+        key=lambda addr: (0 if addr.startswith(RECRUITING_EMAIL_PREFIXES) else 1, addr)
     )
     return info
 
@@ -283,19 +352,84 @@ async def fetch_page_contacts(
     client: httpx.AsyncClient,
     url: str,
     timeout_seconds: float = 10.0,
-) -> ContactInfo:
-    """Politely fetch a public job page and extract any publicly posted HR contacts."""
+) -> tuple[ContactInfo, str]:
+    """Politely fetch a public job page and extract HR contacts plus raw HTML for site discovery."""
     if not url or not url.startswith(("http://", "https://")):
-        return ContactInfo()
+        return ContactInfo(), ""
     try:
         response = await client.get(url, timeout=timeout_seconds, follow_redirects=True)
         if response.status_code != 200:
-            return ContactInfo()
+            return ContactInfo(), ""
         content_type = response.headers.get("content-type", "").lower()
         if "html" not in content_type and "text" not in content_type:
-            return ContactInfo()
+            return ContactInfo(), ""
         info = extract_contacts_from_text(response.text)
         info.contact_url = str(response.url)
-        return info
+        return info, response.text
     except httpx.HTTPError:
-        return ContactInfo()
+        return ContactInfo(), ""
+
+
+def _is_company_website_url(candidate_url: str) -> bool:
+    try:
+        parsed = urlparse(candidate_url)
+    except ValueError:
+        return False
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        return False
+    host = parsed.netloc.lower()
+    if any(bad in host for bad in NON_COMPANY_HOST_KEYWORDS):
+        return False
+    if candidate_url.lower().endswith(ASSET_EXTENSIONS):
+        return False
+    return True
+
+
+def extract_company_origin(raw_html: str, page_url: str) -> str | None:
+    """Identify the hiring company's own website origin from a job page or ATS header."""
+    if _is_company_website_url(page_url):
+        parsed = urlparse(page_url)
+        return f"{parsed.scheme}://{parsed.netloc}"
+
+    if not raw_html:
+        return None
+    if "<" in raw_html:
+        soup = BeautifulSoup(raw_html, "html.parser")
+        for link in soup.find_all("a", href=True):
+            href = str(link["href"]).strip()
+            if _is_company_website_url(href):
+                parsed = urlparse(href)
+                return f"{parsed.scheme}://{parsed.netloc}"
+    for match in re.findall(r"https?://[a-zA-Z0-9.\-]+(?:/[^\s\"'<>]*)?", raw_html):
+        if _is_company_website_url(match):
+            parsed = urlparse(match)
+            return f"{parsed.scheme}://{parsed.netloc}"
+    return None
+
+
+async def fetch_company_recruiting_contacts(
+    client: httpx.AsyncClient,
+    company_origin: str,
+    timeout_seconds: float = 8.0,
+) -> ContactInfo:
+    """Inspect a company's public /careers and /contact pages for Talent Acquisition / HR emails & phones."""
+    discovered = ContactInfo()
+    if not company_origin:
+        return discovered
+
+    for path in ("/careers", "/jobs", "/contact", "/contact-us"):
+        target = urljoin(company_origin + "/", path.lstrip("/"))
+        info, _ = await fetch_page_contacts(client, target, timeout_seconds=timeout_seconds)
+        ta_emails = [e for e in info.emails if e.startswith(RECRUITING_EMAIL_PREFIXES)]
+        for email in ta_emails:
+            if email not in discovered.emails:
+                discovered.emails.append(email)
+        for phone in info.phones:
+            if phone not in discovered.phones:
+                discovered.phones.append(phone)
+        if not discovered.recruiter_name and info.recruiter_name:
+            discovered.recruiter_name = info.recruiter_name
+        if discovered.emails:
+            discovered.contact_url = target
+            break
+    return discovered
