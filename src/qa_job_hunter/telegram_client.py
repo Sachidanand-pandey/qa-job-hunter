@@ -15,10 +15,10 @@ logger = logging.getLogger(__name__)
 
 @dataclass(slots=True)
 class TelegramMessage:
-    """Prepared Telegram message text with optional inline URL buttons."""
+    """Prepared Telegram message text with optional inline keyboard buttons."""
 
     text: str
-    inline_keyboard: list[list[dict[str, str]]] | None = None
+    inline_keyboard: list[list[dict[str, Any]]] | None = None
 
 
 class TelegramBotClient:

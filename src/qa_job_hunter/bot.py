@@ -19,6 +19,7 @@ from qa_job_hunter.reports import (
     _format_job_card_html,
     export_csv_report,
     export_excel_report,
+    format_hr_card_with_preview,
     split_telegram_messages,
 )
 from qa_job_hunter.storage import JobStorage
@@ -215,21 +216,21 @@ class QATelegramBot:
         ]
         plain_blocks: list[str] = []
         for idx, job in enumerate(jobs[:12], start=1):
-            card = _format_job_card_html(
-                idx,
-                job,
-                exp_window=exp_window,
-                profile=self.config.candidate_profile,
-            )
             if job.has_hr_contact:
+                full_card = format_hr_card_with_preview(
+                    idx,
+                    job,
+                    exp_window=exp_window,
+                    profile=self.config.candidate_profile,
+                )
                 payloads.append(
                     TelegramMessage(
-                        text=card[:3800],
+                        text=full_card,
                         inline_keyboard=build_job_inline_keyboard(job, self.config.candidate_profile),
                     )
                 )
             else:
-                plain_blocks.append(card)
+                plain_blocks.append(_format_job_card_html(idx, job, exp_window=exp_window))
         for chunk in split_telegram_messages(plain_blocks):
             payloads.append(TelegramMessage(text=chunk))
         await self.client_api.send_payloads(http, chat_id, payloads)

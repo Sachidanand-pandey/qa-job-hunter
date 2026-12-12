@@ -58,12 +58,15 @@ class TestPitchBuilder(unittest.TestCase):
         job = _sample_job()
 
         gmail_url = build_gmail_compose_url(job, profile)
-        self.assertTrue(gmail_url.startswith("https://mail.google.com/mail/?"))
+        self.assertTrue(gmail_url.startswith("https://mail.google.com/mail/u/0/?"))
         self.assertNotIn(" ", gmail_url)
-        self.assertLessEqual(len(gmail_url), 1850)
+        self.assertLessEqual(len(gmail_url), 950)
 
         parsed = urlparse(gmail_url)
         qs = parse_qs(parsed.query)
+        self.assertEqual(qs["view"], ["cm"])
+        self.assertEqual(qs["tf"], ["1"])
+        self.assertEqual(qs["fs"], ["1"])
         self.assertEqual(qs["to"], ["askrecruiting@onetrust.com"])
         self.assertIn("Sachidanand Pandey", qs["su"][0])
         self.assertIn("Senior QA Automation Engineer", qs["su"][0])
@@ -79,12 +82,14 @@ class TestPitchBuilder(unittest.TestCase):
         assert wa_url is not None
         self.assertTrue(wa_url.startswith("https://wa.me/919876543210?text="))
         self.assertNotIn(" ", wa_url)
-        self.assertLessEqual(len(wa_url), 1200)
+        self.assertLessEqual(len(wa_url), 900)
 
         keyboard = build_job_inline_keyboard(job, profile)
         button_texts = [btn["text"] for row in keyboard for btn in row]
-        self.assertIn("✉️ Send Gmail", button_texts)
+        self.assertIn("✉️ Send Gmail (Web)", button_texts)
+        self.assertIn("📋 Copy HR Mail", button_texts)
         self.assertIn("💬 Send WhatsApp", button_texts)
+        self.assertIn("📋 Copy HR No", button_texts)
         self.assertIn("🔗 Apply / View Full Job", button_texts)
 
 

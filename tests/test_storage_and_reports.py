@@ -136,8 +136,10 @@ class TestStorageAndReports(unittest.TestCase):
             button_payloads = [p for p in payloads if p.inline_keyboard]
             self.assertEqual(len(button_payloads), 2)
             all_buttons = [btn["text"] for p in button_payloads for row in (p.inline_keyboard or []) for btn in row]
-            self.assertIn("✉️ Send Gmail", all_buttons)
+            self.assertIn("✉️ Send Gmail (Web)", all_buttons)
+            self.assertIn("📋 Copy HR Mail", all_buttons)
             self.assertIn("💬 Send WhatsApp", all_buttons)
+            self.assertTrue(any("<blockquote expandable>" in p.text for p in button_payloads))
 
     def test_legacy_db_migrates_cleanly(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

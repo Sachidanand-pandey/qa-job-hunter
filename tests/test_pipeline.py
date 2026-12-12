@@ -126,7 +126,7 @@ class TestPipelineAndBot(unittest.IsolatedAsyncioTestCase):
             self.assertIn("+919811122233", combined_payload)
             self.assertIn("Description:", combined_payload)
             self.assertIn("inline_keyboard", combined_payload)
-            self.assertIn("mail.google.com/mail/", combined_payload)
+            self.assertIn("mail.google.com/mail/u/0/", combined_payload)
             self.assertIn("wa.me/919811122233", combined_payload)
             self.assertIn("Sachidanand", combined_payload)
 

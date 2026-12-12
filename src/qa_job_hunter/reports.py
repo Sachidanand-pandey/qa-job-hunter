@@ -16,9 +16,8 @@ from qa_job_hunter.config import resolve_timezone
 from qa_job_hunter.models import JobCategory, JobListing
 from qa_job_hunter.pitch_builder import (
     CandidateProfile,
-    build_gmail_compose_url,
+    build_email_content,
     build_job_inline_keyboard,
-    build_whatsapp_url,
 )
 from qa_job_hunter.telegram_client import TelegramMessage
 
@@ -288,7 +287,6 @@ def _format_job_card_html(
     index: int,
     job: JobListing,
     exp_window: str = "3-5",
-    profile: CandidateProfile | None = None,
 ) -> str:
     title = html.escape(job.title)
     company = html.escape(job.company or "Company")
@@ -318,20 +316,44 @@ def _format_job_card_html(
     lines.append(f"   📧 <b>HR Mail:</b> {hr_mail}")
     lines.append(f"   📝 <b>Description:</b> {desc_snippet}")
 
-    action_links: list[str] = []
     if apply_url:
-        action_links.append(f'<a href="{apply_url}">Apply / View Full Job</a> ({html.escape(job.source)})')
-    if profile is not None:
-        gmail_url = html.escape(build_gmail_compose_url(job, profile), quote=True)
-        gmail_label = "Send Gmail" if job.hr_emails else "Draft Gmail"
-        action_links.append(f'<a href="{gmail_url}">✉️ {gmail_label}</a>')
-        if job.hr_phones:
-            wa_url = build_whatsapp_url(job, profile)
-            if wa_url:
-                action_links.append(f'<a href="{html.escape(wa_url, quote=True)}">💬 WhatsApp</a>')
-    if action_links:
-        lines.append("   🔗 " + " | ".join(action_links))
+        lines.append(f'   🔗 <a href="{apply_url}">Apply / View Full Job</a> ({html.escape(job.source)})')
     return "\n".join(lines)
+
+
+def _format_email_preview_block(
+    job: JobListing,
+    profile: CandidateProfile,
+    max_body_chars: int = 1200,
+) -> str:
+    """Format an expandable Telegram blockquote containing the ready-to-copy email draft."""
+    subject, body = build_email_content(job, profile)
+    safe_body = body if len(body) <= max_body_chars else body[:max_body_chars].rstrip() + "..."
+    return (
+        "<blockquote expandable>"
+        f"<b>Subject:</b> {html.escape(subject)}\n\n"
+        f"{html.escape(safe_body)}"
+        "</blockquote>"
+    )
+
+
+def format_hr_card_with_preview(
+    index: int,
+    job: JobListing,
+    *,
+    exp_window: str,
+    profile: CandidateProfile,
+    hr_header: str = "",
+) -> str:
+    """Combine a job card and its expandable email draft without ever truncating open HTML tags."""
+    card = _format_job_card_html(index, job, exp_window=exp_window)
+    prefix = f"👤 <b>HR Contact:</b> {html.escape(hr_header)}\n\n" if hr_header else ""
+    preview = _format_email_preview_block(job, profile)
+    full_text = f"{prefix}{card}\n\n{preview}"
+    if len(full_text) <= TELEGRAM_MESSAGE_LIMIT:
+        return full_text
+    # Fall back safely to card-only if combined text exceeds Telegram's limit.
+    return f"{prefix}{card}"[:TELEGRAM_MESSAGE_LIMIT]
 
 
 def split_telegram_messages(blocks: Iterable[str], max_len: int = TELEGRAM_MESSAGE_LIMIT) -> list[str]:
@@ -500,13 +522,16 @@ def format_telegram_payloads(
         for hr_label, hr_job_list in hr_groups:
             for idx, job in enumerate(hr_job_list, start=1):
                 if card_count < 15:
-                    card_text = (
-                        f"👤 <b>HR Contact:</b> {html.escape(hr_label)}\n\n"
-                        + _format_job_card_html(idx, job, exp_window=exp_window, profile=profile)
+                    card_text = format_hr_card_with_preview(
+                        idx,
+                        job,
+                        exp_window=exp_window,
+                        profile=profile,
+                        hr_header=hr_label,
                     )
                     payloads.append(
                         TelegramMessage(
-                            text=card_text[:TELEGRAM_MESSAGE_LIMIT],
+                            text=card_text,
                             inline_keyboard=build_job_inline_keyboard(job, profile),
                         )
                     )
@@ -527,7 +552,7 @@ def format_telegram_payloads(
             f"{section_title} (showing {min(len(section_jobs), max_per_category)} of {len(section_jobs)})"
         )
         for idx, job in enumerate(section_jobs[:max_per_category], start=1):
-            text_blocks.append(_format_job_card_html(idx, job, exp_window=exp_window, profile=profile))
+            text_blocks.append(_format_job_card_html(idx, job, exp_window=exp_window))
 
     if not jobs:
         text_blocks.append(f"No new matching QA Automation ({exp_window} yrs) jobs were found in this run.")

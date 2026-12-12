@@ -11,8 +11,8 @@ from urllib.parse import quote, urlencode
 
 from qa_job_hunter.models import JobCategory, JobListing
 
-MAX_GMAIL_URL_LENGTH = 1850
-MAX_WHATSAPP_URL_LENGTH = 1200
+MAX_GMAIL_URL_LENGTH = 950
+MAX_WHATSAPP_URL_LENGTH = 900
 
 
 def _strict_quote(value: str, safe: str = "", encoding: str | None = None, errors: str | None = None) -> str:
@@ -146,35 +146,54 @@ def build_email_content(job: JobListing, profile: CandidateProfile) -> tuple[str
     return subject, "\n".join(body_lines)
 
 
+def build_compact_email_content(job: JobListing, profile: CandidateProfile) -> tuple[str, str]:
+    """Create a compact tailored subject and body that fits comfortably inside URL limits."""
+    company = (job.company or "your team").strip()
+    greeting = f"Dear {job.hr_name}," if job.hr_name else "Dear Hiring Team,"
+    skills_line = _matching_resume_highlights(job, profile)
+    context_line = _role_context_sentence(job)
+    subject = f"Application: {job.title[:65]} - {profile.full_name} ({profile.experience_years} Yrs QA)"
+    body = (
+        f"{greeting}\n\n"
+        f"I am applying for the {job.title} role at {company}. "
+        f"I have {profile.experience_years} yrs of QA Automation experience ({skills_line}) "
+        f"at {profile.current_company} & {profile.previous_company}.\n"
+        f"{context_line}\n\n"
+        "Please find my resume attached.\n\n"
+        f"Regards,\n{profile.full_name}\n{profile.phone} | {profile.email}"
+    )
+    return subject, body
+
+
 def build_gmail_compose_url(
     job: JobListing,
     profile: CandidateProfile,
     to_email: str | None = None,
+    account_index: int = 0,
 ) -> str:
-    """Build an https:// Gmail web-compose URL with To, Subject, and tailored Body."""
+    """Build a compact https:// Gmail web-compose URL with To, Subject, and tailored Body."""
     recipient = (to_email if to_email is not None else (job.hr_emails[0] if job.hr_emails else "")).strip()
-    subject, body = build_email_content(job, profile)
+    subject, body = build_compact_email_content(job, profile)
 
     def encode_url(subj: str, msg_body: str) -> str:
-        params: dict[str, str] = {"view": "cm", "fs": "1"}
+        params: dict[str, str] = {"view": "cm", "tf": "1", "fs": "1"}
         if recipient:
             params["to"] = recipient
         params["su"] = subj
         params["body"] = msg_body
-        return "https://mail.google.com/mail/?" + urlencode(params, quote_via=_strict_quote)
+        return f"https://mail.google.com/mail/u/{account_index}/?" + urlencode(params, quote_via=_strict_quote)
 
     url = encode_url(subject, body)
     if len(url) <= MAX_GMAIL_URL_LENGTH:
         return url
 
-    # Trim description/body cleanly so browser & Gmail GET URL limits are never exceeded.
-    short_subject = subject[:110]
+    short_subject = f"Application: {job.title[:45]} - {profile.full_name}"
     short_body = (
         f"Dear {job.hr_name or 'Hiring Team'},\n\n"
-        f"Applying for {job.title[:70]} at {job.company or 'your company'}.\n"
-        f"I have {profile.experience_years} yrs QA Automation experience ({_matching_resume_highlights(job, profile)}).\n"
-        "Please find my resume attached.\n\n"
-        f"Regards,\n{profile.full_name}\n{profile.phone} | {profile.email}"
+        f"Applying for {job.title[:50]} at {job.company or 'your team'}. "
+        f"{profile.experience_years} yrs QA Automation (Selenium, Java, Cypress, TestNG).\n"
+        "Resume attached.\n\n"
+        f"{profile.full_name} | {profile.phone}"
     )
     return encode_url(short_subject, short_body)[:MAX_GMAIL_URL_LENGTH]
 
@@ -226,22 +245,26 @@ def build_whatsapp_url(
     return f"https://wa.me/{wa_digits}?text={quote(compact, safe='')}"
 
 
-def build_job_inline_keyboard(job: JobListing, profile: CandidateProfile) -> list[list[dict[str, str]]]:
-    """Build Telegram InlineKeyboardButton rows for Gmail, WhatsApp, and Apply URL."""
-    action_row: list[dict[str, str]] = []
+def build_job_inline_keyboard(job: JobListing, profile: CandidateProfile) -> list[list[dict[str, Any]]]:
+    """Build Telegram InlineKeyboardButton rows for Gmail, WhatsApp, copy actions, and Apply URL."""
+    rows: list[list[dict[str, Any]]] = []
 
     if job.hr_emails:
         gmail_url = build_gmail_compose_url(job, profile)
-        action_row.append({"text": "✉️ Send Gmail", "url": gmail_url})
+        rows.append(
+            [
+                {"text": "✉️ Send Gmail (Web)", "url": gmail_url},
+                {"text": "📋 Copy HR Mail", "copy_text": {"text": job.hr_emails[0][:256]}},
+            ]
+        )
 
     if job.hr_phones:
         wa_url = build_whatsapp_url(job, profile)
+        phone_row: list[dict[str, Any]] = []
         if wa_url:
-            action_row.append({"text": "💬 Send WhatsApp", "url": wa_url})
-
-    rows: list[list[dict[str, str]]] = []
-    if action_row:
-        rows.append(action_row)
+            phone_row.append({"text": "💬 Send WhatsApp", "url": wa_url})
+        phone_row.append({"text": "📋 Copy HR No", "copy_text": {"text": job.hr_phones[0][:256]}})
+        rows.append(phone_row)
 
     apply_url = (job.apply_url or job.source_url or "").strip()
     if apply_url.startswith(("http://", "https://")) and " " not in apply_url:
