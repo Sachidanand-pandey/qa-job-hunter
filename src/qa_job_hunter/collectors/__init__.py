@@ -21,6 +21,7 @@ from qa_job_hunter.collectors.public_boards import (
     RemoteOKCollector,
     RemotiveCollector,
 )
+from qa_job_hunter.collectors.qajobs_india import QAJobsIndiaCollector
 from qa_job_hunter.collectors.rss_feeds import RSSFeedsCollector, TelegramPublicChannelCollector
 from qa_job_hunter.config import AppConfig
 
@@ -36,6 +37,7 @@ def build_collectors(config: AppConfig) -> list[BaseCollector]:
         HNHiringCollector(),
         WorkingNomadsCollector(),
         LandingJobsCollector(),
+        QAJobsIndiaCollector(),
         ATSBoardsCollector(
             greenhouse_boards=config.greenhouse_boards,
             lever_boards=config.lever_boards,

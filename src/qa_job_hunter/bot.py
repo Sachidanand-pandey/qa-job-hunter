@@ -12,6 +12,7 @@ import httpx
 
 from qa_job_hunter.collectors.base import DEFAULT_HEADERS
 from qa_job_hunter.config import AppConfig, load_config, resolve_timezone
+from qa_job_hunter.filters import DEFAULT_TARGET_CITIES
 from qa_job_hunter.models import JobCategory
 from qa_job_hunter.pipeline import run_pipeline
 from qa_job_hunter.pitch_builder import build_job_inline_keyboard
@@ -35,6 +36,8 @@ BOT_COMMANDS = [
     ("visa", "Show Foreign Onsite jobs with Visa Sponsorship"),
     ("remote", "Show Remote QA Automation jobs"),
     ("india", "Show India QA Automation jobs"),
+    ("ncr", "Show Gurgaon, Noida, Delhi NCR & Mohali jobs"),
+    ("city", "Filter jobs by city (e.g. /city mohali)"),
     ("contacts", "Show jobs with HR phone or email"),
     ("export", "Send full Excel & CSV report file"),
     ("stats", "Show database & collector statistics"),
@@ -109,7 +112,15 @@ class QATelegramBot:
                 f"🔍 Scanning free job boards, ATS pages & visa feeds for QA Automation ({exp_window} yrs)...",
             )
             async with self._run_lock:
-                res = await run_pipeline(self.config, send_telegram=False, include_seen_in_report=True)
+                res = await run_pipeline(self.config, send_telegram=False, include_seen_in_report=False)
+            if not res.report_jobs:
+                await self.client_api.send_message(
+                    http,
+                    chat_id,
+                    "✅ Scan complete — no new unseen QA jobs since the last run (existing jobs were not repeated).\n"
+                    "Use /ncr, /india, /remote, /visa, /freelance, /contacts, or /export to view fresh stored jobs.",
+                )
+                return
             await self.client_api.send_payloads(http, chat_id, res.telegram_payloads)
             if self.config.send_excel_in_telegram and res.excel_path:
                 await self.client_api.send_document(
@@ -122,37 +133,96 @@ class QATelegramBot:
 
         if cmd == "/today":
             today_utc = datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT00:00:00Z")
-            jobs = self.storage.get_jobs(since_iso=today_utc, limit=25)
+            jobs = self.storage.get_jobs(
+                since_iso=today_utc,
+                max_age_days=self.config.max_job_age_days,
+                limit=25,
+            )
             await self._send_job_list(http, chat_id, "🗓 <b>Jobs Discovered Today</b>", jobs)
             return
 
         if cmd == "/freelance":
-            jobs = self.storage.get_jobs(category=JobCategory.FREELANCE, limit=20)
+            jobs = self.storage.get_jobs(
+                category=JobCategory.FREELANCE,
+                max_age_days=self.config.max_job_age_days,
+                limit=20,
+            )
             await self._send_job_list(http, chat_id, "💼 <b>Freelance / Contract QA Automation Jobs</b>", jobs)
             return
 
         if cmd == "/visa":
-            jobs = self.storage.get_jobs(category=JobCategory.VISA_ONSITE, limit=20)
+            jobs = self.storage.get_jobs(
+                category=JobCategory.VISA_ONSITE,
+                max_age_days=self.config.max_job_age_days,
+                limit=20,
+            )
             await self._send_job_list(http, chat_id, "✈️ <b>Visa-Sponsored Foreign Onsite Jobs</b>", jobs)
             return
 
         if cmd == "/remote":
-            jobs = self.storage.get_jobs(category=JobCategory.REMOTE, limit=20)
+            jobs = self.storage.get_jobs(
+                category=JobCategory.REMOTE,
+                max_age_days=self.config.max_job_age_days,
+                limit=20,
+            )
             await self._send_job_list(http, chat_id, "🌍 <b>Remote QA Automation Jobs</b>", jobs)
             return
 
         if cmd == "/india":
-            jobs = self.storage.get_jobs(category=JobCategory.INDIA, limit=20)
+            jobs = self.storage.get_jobs(
+                category=JobCategory.INDIA,
+                max_age_days=self.config.max_job_age_days,
+                limit=20,
+            )
             await self._send_job_list(http, chat_id, "🇮🇳 <b>India QA Automation Jobs</b>", jobs)
             return
 
+        if cmd == "/ncr":
+            jobs = self.storage.get_jobs(
+                cities=list(DEFAULT_TARGET_CITIES),
+                max_age_days=self.config.max_job_age_days,
+                limit=30,
+            )
+            await self._send_job_list(
+                http,
+                chat_id,
+                "📍 <b>Gurgaon, Noida, Delhi NCR &amp; Mohali QA Jobs</b>",
+                jobs,
+                max_items=20,
+            )
+            return
+
+        if cmd == "/city":
+            raw_arg = text.strip().split(maxsplit=1)[1] if len(text.strip().split(maxsplit=1)) > 1 else ""
+            cities = [c.strip() for c in raw_arg.split(",") if c.strip()] if "," in raw_arg else (
+                [raw_arg.strip()] if raw_arg.strip() else list(DEFAULT_TARGET_CITIES)
+            )
+            label = ", ".join(c.title() for c in cities)
+            jobs = self.storage.get_jobs(
+                cities=cities,
+                max_age_days=self.config.max_job_age_days,
+                limit=30,
+            )
+            await self._send_job_list(
+                http,
+                chat_id,
+                f"📍 <b>QA Jobs — {html.escape(label)}</b>",
+                jobs,
+                max_items=20,
+            )
+            return
+
         if cmd == "/contacts":
-            jobs = self.storage.get_jobs(only_with_contacts=True, limit=20)
+            jobs = self.storage.get_jobs(
+                only_with_contacts=True,
+                max_age_days=self.config.max_job_age_days,
+                limit=20,
+            )
             await self._send_job_list(http, chat_id, "📞 <b>Jobs With Direct HR Email or Phone</b>", jobs)
             return
 
         if cmd == "/export":
-            jobs = self.storage.get_jobs(limit=500)
+            jobs = self.storage.get_jobs(max_age_days=self.config.max_job_age_days, limit=500)
             if not jobs:
                 await self.client_api.send_message(
                     http, chat_id, "No saved jobs yet. Send /run to fetch jobs first."
@@ -202,6 +272,8 @@ class QATelegramBot:
         chat_id: str,
         header: str,
         jobs: list[Any],
+        *,
+        max_items: int = 12,
     ) -> None:
         if not jobs:
             await self.client_api.send_message(
@@ -215,7 +287,7 @@ class QATelegramBot:
             TelegramMessage(text=f"{header} ({len(jobs)} shown)")
         ]
         plain_blocks: list[str] = []
-        for idx, job in enumerate(jobs[:12], start=1):
+        for idx, job in enumerate(jobs[:max_items], start=1):
             if job.has_hr_contact:
                 full_card = format_hr_card_with_preview(
                     idx,

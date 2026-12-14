@@ -72,6 +72,15 @@ class _FakeCollector(BaseCollector):
                     remote_hint=True,
                     employment_type_hint="freelance",
                 ),
+                RawJob(
+                    source="FakeBoard",
+                    external_id="job-mohali-1",
+                    title="QA Automation Engineer",
+                    company="TricityTech",
+                    location="Mohali, Punjab",
+                    description="3-5 years Playwright & Java. Contact jobs@tricitytech.in",
+                    apply_url="https://tricitytech.example/jobs/5",
+                ),
             ],
         )
 
@@ -102,8 +111,8 @@ class TestPipelineAndBot(unittest.IsolatedAsyncioTestCase):
             with patch("qa_job_hunter.pipeline.build_collectors", return_value=[_FakeCollector()]):
                 res = await run_pipeline(cfg, send_telegram=False)
 
-            self.assertEqual(len(res.matched_jobs), 4)
-            self.assertEqual(len(res.new_jobs), 4)
+            self.assertEqual(len(res.matched_jobs), 5)
+            self.assertEqual(len(res.new_jobs), 5)
             self.assertIsNone(res.excel_path)
             self.assertIsNone(res.csv_path)
 
@@ -113,6 +122,8 @@ class TestPipelineAndBot(unittest.IsolatedAsyncioTestCase):
                 await bot.handle_command(http, "99999", "/run")
                 await bot.handle_command(http, "99999", "/freelance")
                 await bot.handle_command(http, "99999", "/visa")
+                await bot.handle_command(http, "99999", "/ncr")
+                await bot.handle_command(http, "99999", "/city mohali")
                 await bot.handle_command(http, "99999", "/contacts")
                 await bot.handle_command(http, "99999", "/stats")
 
@@ -129,6 +140,27 @@ class TestPipelineAndBot(unittest.IsolatedAsyncioTestCase):
             self.assertIn("mail.google.com/mail/u/0/", combined_payload)
             self.assertIn("wa.me/919811122233", combined_payload)
             self.assertIn("Sachidanand", combined_payload)
+            self.assertIn("TricityTech", combined_payload)
+
+            # City filter only scopes report_jobs without dropping other cities from DB.
+            with patch("qa_job_hunter.pipeline.build_collectors", return_value=[_FakeCollector()]):
+                city_res = await run_pipeline(
+                    cfg,
+                    send_telegram=False,
+                    include_seen_in_report=True,
+                    city_filters=["mohali"],
+                    export_reports=True,
+                )
+            self.assertEqual(len(city_res.matched_jobs), 5)
+            self.assertEqual([j.company for j in city_res.report_jobs], ["TricityTech"])
+            self.assertIsNotNone(city_res.excel_path)
+            self.assertIsNotNone(city_res.csv_path)
+
+            # Subsequent normal run (include_seen_in_report=False) must NOT repeat already-given jobs.
+            with patch("qa_job_hunter.pipeline.build_collectors", return_value=[_FakeCollector()]):
+                repeat_res = await run_pipeline(cfg, send_telegram=False)
+            self.assertEqual(len(repeat_res.new_jobs), 0)
+            self.assertEqual(len(repeat_res.report_jobs), 0)
 
     def test_daily_run_time_defaults_and_normalizes_to_0540(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

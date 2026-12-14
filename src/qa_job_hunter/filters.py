@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 import re
 
 from qa_job_hunter.contact_extractor import html_to_text
@@ -112,12 +114,65 @@ INDIA_CITIES_RE = re.compile(
     r"karnataka|maharashtra|telangana|tamil\s+nadu|andhra\s+pradesh|"
     r"uttar\s+pradesh|haryana|gujarat|kerala|west\s+bengal|rajasthan|madhya\s+pradesh|punjab|odisha|"
     r"bengaluru|bangalore|hyderabad|pune|chennai|mumbai|navi\s+mumbai|thane|"
-    r"noida|greater\s+noida|gurugram|gurgaon|delhi|new\s+delhi|delhi\s+ncr|faridabad|ghaziabad|"
+    r"noida|greater\s+noida|noida\s+extension|gurugram|gurgaon|manesar|"
+    r"delhi|new\s+delhi|delhi[\s/\-&]*ncr|(?:gurugram|gurgaon|noida)[\s/\-&]*ncr|ncr\s*,?\s*india|faridabad|ghaziabad|"
     r"kolkata|ahmedabad|kochi|cochin|trivandrum|thiruvananthapuram|indore|lucknow|surat|"
-    r"jaipur|chandigarh|mohali|coimbatore|vadodara|bhubaneswar|nagpur|mysuru|mysore|"
+    r"jaipur|chandigarh|mohali|sas\s+nagar|s\.a\.s\.?\s+nagar|sahibzada\s+ajit\s+singh\s+nagar|panchkula|zirakpur|tricity|"
+    r"coimbatore|vadodara|bhubaneswar|nagpur|mysuru|mysore|"
     r"visakhapatnam|vishakhapatnam|vizag|mangalore|mangaluru|nashik|vijayawada|guwahati|dehradun"
     r")\b"
 )
+
+DEFAULT_TARGET_CITIES: tuple[str, ...] = ("gurgaon", "noida", "delhi ncr", "mohali")
+
+_CITY_ALIAS_PATTERNS: dict[str, re.Pattern[str]] = {
+    "gurgaon": re.compile(r"(?i)\b(?:gurgaon|gurugram|manesar)\b"),
+    "gurugram": re.compile(r"(?i)\b(?:gurgaon|gurugram|manesar)\b"),
+    "manesar": re.compile(r"(?i)\b(?:gurgaon|gurugram|manesar)\b"),
+    "noida": re.compile(r"(?i)\b(?:noida|greater\s+noida|noida\s+extension)\b"),
+    "greater noida": re.compile(r"(?i)\b(?:noida|greater\s+noida|noida\s+extension)\b"),
+    "delhi": re.compile(r"(?i)\b(?:delhi|new\s+delhi|delhi[\s/\-&]*ncr)\b"),
+    "new delhi": re.compile(r"(?i)\b(?:delhi|new\s+delhi|delhi[\s/\-&]*ncr)\b"),
+    "delhi ncr": re.compile(
+        r"(?i)\b(?:delhi|new\s+delhi|delhi[\s/\-&]*ncr|(?:gurugram|gurgaon|noida)[\s/\-&]*ncr|"
+        r"ncr(?:\s*,?\s*india)?|gurgaon|gurugram|manesar|noida|greater\s+noida|noida\s+extension|faridabad|ghaziabad)\b"
+    ),
+    "ncr": re.compile(
+        r"(?i)\b(?:delhi|new\s+delhi|delhi[\s/\-&]*ncr|(?:gurugram|gurgaon|noida)[\s/\-&]*ncr|"
+        r"ncr(?:\s*,?\s*india)?|gurgaon|gurugram|manesar|noida|greater\s+noida|noida\s+extension|faridabad|ghaziabad)\b"
+    ),
+    "mohali": re.compile(
+        r"(?i)\b(?:mohali|sas\s+nagar|s\.a\.s\.?\s+nagar|sahibzada\s+ajit\s+singh\s+nagar|"
+        r"zirakpur|chandigarh|panchkula|tricity)\b"
+    ),
+    "chandigarh": re.compile(
+        r"(?i)\b(?:mohali|sas\s+nagar|s\.a\.s\.?\s+nagar|sahibzada\s+ajit\s+singh\s+nagar|"
+        r"zirakpur|chandigarh|panchkula|tricity)\b"
+    ),
+    "bengaluru": re.compile(r"(?i)\b(?:bengaluru|bangalore)\b"),
+    "bangalore": re.compile(r"(?i)\b(?:bengaluru|bangalore)\b"),
+}
+
+
+def matches_cities(
+    location: str,
+    title: str = "",
+    cities: list[str] | tuple[str, ...] | None = None,
+) -> bool:
+    """Return True when location/title matches any requested city or region alias."""
+    if not cities:
+        return True
+    cleaned = [re.sub(r"[\s\-_/]+", " ", c).strip().lower() for c in cities if c and c.strip()]
+    if not cleaned:
+        return True
+    haystack = f"{location}\n{title}"
+    for city in cleaned:
+        pattern = _CITY_ALIAS_PATTERNS.get(city)
+        if pattern is None:
+            pattern = re.compile(rf"(?i)\b{re.escape(city)}\b")
+        if pattern.search(haystack):
+            return True
+    return False
 
 INDIA_CODE_RE = re.compile(r",\s*IN\b")
 
@@ -503,19 +558,68 @@ def requires_unsupported_language(
     return False
 
 
+def parse_posted_datetime(posted_at: str) -> datetime | None:
+    """Parse common ISO-8601, UTC-suffixed, and RSS RFC-2822 posting timestamps into UTC."""
+    raw = (posted_at or "").strip()
+    if not raw:
+        return None
+    normalized = raw[:-4].strip() + "+00:00" if raw.endswith(" UTC") else raw
+    if normalized.endswith("Z"):
+        normalized = normalized[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(normalized)
+        return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+    except ValueError:
+        pass
+    try:
+        dt = parsedate_to_datetime(raw)
+        return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+    except (TypeError, ValueError, IndexError):
+        return None
+
+
+def is_fresh_job(
+    posted_at: str,
+    max_age_days: int = 14,
+    *,
+    now: datetime | None = None,
+) -> bool:
+    """Return True if posted_at is within max_age_days (or undated/disabled)."""
+    if max_age_days <= 0:
+        return True
+    dt = parse_posted_datetime(posted_at)
+    if dt is None:
+        return True
+    ref_now = now or datetime.now(tz=timezone.utc)
+    if ref_now.tzinfo is None:
+        ref_now = ref_now.replace(tzinfo=timezone.utc)
+    return (ref_now - dt) <= timedelta(days=max_age_days)
+
+
 def evaluate_raw_job(
     raw: RawJob,
     min_exp: int = 3,
     max_exp: int = 5,
     include_unspecified_exp: bool = True,
     spoken_languages: list[str] | tuple[str, ...] = ("english", "hindi"),
+    max_age_days: int = 14,
+    now: datetime | None = None,
 ) -> tuple[bool, ExperienceAnalysis, LocationAnalysis, list[str], str]:
-    """Run role, experience, language, and location/visa checks on a RawJob."""
+    """Run role, freshness, experience, language, and location/visa checks on a RawJob."""
     description_text = html_to_text(raw.description)
     if not is_qa_automation_role(raw.title, description_text, raw.tags):
         return (
             False,
             ExperienceAnalysis(False, None, None, "", "Not QA Automation", 0),
+            LocationAnalysis(JobCategory.OTHER, "", "", "Full-Time", False, False, False),
+            [],
+            description_text,
+        )
+
+    if not is_fresh_job(raw.posted_at, max_age_days=max_age_days, now=now):
+        return (
+            False,
+            ExperienceAnalysis(False, None, None, "", f"Rejected (Older than {max_age_days} days)", 0),
             LocationAnalysis(JobCategory.OTHER, "", "", "Full-Time", False, False, False),
             [],
             description_text,

@@ -7,7 +7,7 @@ on:
         description: "Include previously seen active jobs in Telegram report"
         type: boolean
         required: false
-        default: true
+        default: false
       min_experience:
         description: "Minimum years of experience"
         type: string
@@ -58,6 +58,7 @@ jobs:
           MIN_EXPERIENCE_YEARS: ${{ inputs.min_experience || '3' }}
           MAX_EXPERIENCE_YEARS: ${{ inputs.max_experience || '5' }}
           INCLUDE_UNSPECIFIED_EXPERIENCE: "true"
+          MAX_JOB_AGE_DAYS: "14"
           SPOKEN_LANGUAGES: "english,hindi"
           TIMEZONE: "Asia/Kolkata"
           DAILY_RUN_TIME: "05:40"

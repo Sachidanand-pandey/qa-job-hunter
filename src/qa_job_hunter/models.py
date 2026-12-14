@@ -117,8 +117,85 @@ class JobListing:
         return data
 
 
+_GENERIC_COMPANY_NAMES = {
+    "",
+    "company",
+    "company see post",
+    "see telegram post",
+    "hiring company",
+    "hiring company qajobsindia",
+}
+
+_CITY_SUFFIX_HINT_RE = re.compile(
+    r"(?i)\b(?:"
+    r"remote|india|pan\s+india|gurgaon|gurugram|manesar|noida|greater\s+noida|sector\s+\d+|"
+    r"delhi|new\s+delhi|ghaziabad|faridabad|mohali|chandigarh|panchkula|zirakpur|"
+    r"bengaluru|bangalore|pune|hyderabad|chennai|mumbai|kochi|ahmedabad|jaipur"
+    r")\b"
+)
+
+
 def _normalize_token(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", (value or "").lower()).strip()
+
+
+def is_generic_company(company: str) -> bool:
+    """Return True when company name is missing or an anonymized placeholder."""
+    return _normalize_token(company) in _GENERIC_COMPANY_NAMES
+
+
+def normalize_role_core(title: str, company: str = "") -> str:
+    """Strip trailing city/experience/company SEO suffixes while preserving role distinctions."""
+    cleaned = re.sub(r"\s+", " ", (title or "")).strip()
+    cleaned = re.sub(r"(?i)\s*\|\s*(?:open\s+to|remote\s*\(|worldwide).*$", "", cleaned).strip()
+    cleaned = re.sub(r"(?i)\s*\([^)]*(?:years?|yrs?|experience|fresher|manual|playwright|selenium|python|java|api|testing)[^)]*\)\s*$", "", cleaned).strip()
+    cleaned = re.sub(r"(?i)\s+\bjob\s+in\b.*$", "", cleaned).strip()
+
+    # Strip trailing " - <City/Company>" or " – <City/Company>" suffixes without dropping sub-team names like "- Integrations".
+    dash_parts = re.split(r"\s+[–—-]\s+", cleaned, maxsplit=1)
+    if len(dash_parts) == 2:
+        left, right = dash_parts[0].strip(), dash_parts[1].strip()
+        norm_comp = _normalize_token(company)
+        norm_right = _normalize_token(right)
+        if (
+            _CITY_SUFFIX_HINT_RE.search(right)
+            or (norm_comp and not is_generic_company(company) and norm_right.startswith(norm_comp))
+        ):
+            cleaned = left
+
+    return _normalize_token(cleaned)
+
+
+def normalize_city_token(location: str) -> str:
+    """Extract canonical primary city/region token for cross-source duplicate matching."""
+    low = (location or "").lower()
+    if any(tok in low for tok in ("gurugram", "gurgaon", "manesar")):
+        return "gurgaon"
+    if "noida" in low:
+        return "noida"
+    if "delhi" in low:
+        return "delhi"
+    if any(tok in low for tok in ("mohali", "chandigarh", "zirakpur", "panchkula", "sas nagar")):
+        return "mohali"
+    if "bengaluru" in low or "bangalore" in low:
+        return "bengaluru"
+    if "pune" in low:
+        return "pune"
+    if "hyderabad" in low:
+        return "hyderabad"
+    if "remote" in low:
+        return "remote"
+    return _normalize_token(location)[:30]
+
+
+def normalize_exp_token(experience_text: str) -> str:
+    """Extract compact normalized years pattern (e.g. '2-4', '3+') for duplicate matching."""
+    nums = re.findall(r"\d+(?:\.\d+)?", experience_text or "")
+    if not nums:
+        return ""
+    if "+" in (experience_text or "") and len(nums) == 1:
+        return f"{nums[0]}+"
+    return "-".join(nums[:2])
 
 
 def build_dedup_key(company: str, title: str, location: str, apply_url: str) -> str:
@@ -126,8 +203,7 @@ def build_dedup_key(company: str, title: str, location: str, apply_url: str) -> 
     norm_company = _normalize_token(company)
     norm_title = _normalize_token(title)
     norm_loc = _normalize_token(location)
-    generic_company = norm_company in {"", "company", "see telegram post", "company see post"}
-    if not generic_company and norm_title:
+    if not is_generic_company(company) and norm_title:
         base = f"{norm_company}|{norm_title}"
     elif norm_title and norm_loc:
         base = f"{norm_title}|{norm_loc[:40]}"

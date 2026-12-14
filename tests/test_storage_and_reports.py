@@ -79,6 +79,31 @@ class TestStorageAndReports(unittest.TestCase):
             self.assertEqual(stats["with_any_contact"], 1)
             self.assertIsNotNone(stats["last_run"])
 
+    def test_storage_dedup_suppresses_old_hash_and_anonymized_reposts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db = JobStorage(Path(tmp) / "jobs.db")
+            named = _sample_listing("legacy-hash-1", JobCategory.INDIA, emails=[], phones=[])
+            named.company = "Kenome"
+            named.title = "QA Engineer – Kenome, Gurgaon (2–4 Years, Python)"
+            named.location = "Gurgaon"
+            named.experience_text = "2–4 Years"
+            named.apply_url = "https://qajobsindia.com/job/kenome-gurgaon/"
+            new1, _ = db.upsert_jobs([named])
+            self.assertEqual(len(new1), 1)
+
+            # Same job re-inserted with a different dedup_key and anonymized company placeholder.
+            anon = _sample_listing("new-hash-2", JobCategory.INDIA, emails=["hr@kenome.in"], phones=[])
+            anon.company = "Hiring Company (QAJobsIndia)"
+            anon.title = "QA Engineer – Gurgaon (2–4 Years: Python, Pytest)"
+            anon.location = "Gurgaon"
+            anon.experience_text = "2–4 Years"
+            anon.apply_url = "https://qajobsindia.com/job/anon-gurgaon/"
+            new2, seen2 = db.upsert_jobs([anon])
+            self.assertEqual(len(new2), 0)
+            self.assertEqual(len(seen2), 1)
+            self.assertEqual(seen2[0].hr_emails, ["hr@kenome.in"])
+            self.assertEqual(db.get_stats()["total_jobs"], 1)
+
     def test_excel_csv_and_telegram_formatting(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_dir = Path(tmp)

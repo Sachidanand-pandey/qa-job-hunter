@@ -35,6 +35,23 @@ def parse_args() -> argparse.Namespace:
         help="Include previously seen active jobs alongside newly discovered jobs in the report.",
     )
     parser.add_argument(
+        "--cities",
+        type=str,
+        default="",
+        help="Optional comma-separated city filter for the report (e.g. 'gurgaon,noida,delhi ncr,mohali').",
+    )
+    parser.add_argument(
+        "--max-age-days",
+        type=int,
+        default=None,
+        help="Maximum job posting age in days (default from MAX_JOB_AGE_DAYS=14; 0 disables age limit).",
+    )
+    parser.add_argument(
+        "--export-reports",
+        action="store_true",
+        help="Write local Excel (.xlsx) and CSV reports to reports/ even when Telegram file upload is disabled.",
+    )
+    parser.add_argument(
         "--verbose",
         action="store_true",
         help="Enable debug logging.",
@@ -50,6 +67,8 @@ def main() -> int:
     )
 
     config = load_config()
+    if args.max_age_days is not None:
+        config.max_job_age_days = max(0, args.max_age_days)
     if not args.dry_run and not args.no_telegram and not config.telegram_configured:
         logging.warning(
             "TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID is not set in .env; "
@@ -57,6 +76,7 @@ def main() -> int:
             config.reports_dir,
         )
 
+    city_filters = [c.strip() for c in args.cities.split(",") if c.strip()] or None
     result = asyncio.run(
         run_pipeline(
             config,
@@ -64,12 +84,14 @@ def main() -> int:
             include_seen_in_report=args.include_seen,
             enrich_contacts=False if args.no_enrich else None,
             dry_run=args.dry_run,
+            city_filters=city_filters,
+            export_reports=args.export_reports,
         )
     )
 
     print(
         f"Done! Scanned={result.total_raw_fetched}, Matched={len(result.matched_jobs)}, "
-        f"New={len(result.new_jobs)}, TelegramSent={result.telegram_sent}"
+        f"New={len(result.new_jobs)}, Reported={len(result.report_jobs)}, TelegramSent={result.telegram_sent}"
     )
     if result.excel_path:
         print(f"Excel report : {result.excel_path}")

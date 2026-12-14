@@ -19,8 +19,18 @@ from qa_job_hunter.contact_extractor import (
     fetch_company_recruiting_contacts,
     fetch_page_contacts,
 )
-from qa_job_hunter.filters import evaluate_raw_job
-from qa_job_hunter.models import ContactInfo, JobCategory, JobListing, build_dedup_key
+from qa_job_hunter.filters import evaluate_raw_job, matches_cities
+from qa_job_hunter.models import (
+    ContactInfo,
+    JobCategory,
+    JobListing,
+    _normalize_token,
+    build_dedup_key,
+    is_generic_company,
+    normalize_city_token,
+    normalize_exp_token,
+    normalize_role_core,
+)
 from qa_job_hunter.reports import (
     export_csv_report,
     export_excel_report,
@@ -110,6 +120,65 @@ async def _enrich_missing_contacts(
     await asyncio.gather(*(enrich_one(j) for j in targets), return_exceptions=True)
 
 
+def _deduplicate_listings(listings: list[JobListing]) -> list[JobListing]:
+    """Deduplicate cross-source and anonymized re-posts, keeping named/contact-rich entries."""
+    ordered = sorted(
+        listings,
+        key=lambda j: (
+            1 if j.has_hr_contact else 0,
+            0 if is_generic_company(j.company) else 1,
+            j.score,
+        ),
+        reverse=True,
+    )
+    kept: list[JobListing] = []
+    by_key: dict[str, JobListing] = {}
+    by_url_role: dict[tuple[str, str], JobListing] = {}
+    by_comp_role: dict[tuple[str, str], JobListing] = {}
+    by_anon_sig: dict[tuple[str, str, str], JobListing] = {}
+
+    for job in ordered:
+        role_core = normalize_role_core(job.title, job.company)
+        comp_norm = _normalize_token(job.company)
+        city_tok = normalize_city_token(job.location)
+        exp_tok = normalize_exp_token(job.experience_text)
+        url_norm = (job.apply_url or job.source_url or "").strip().lower().rstrip("/")
+
+        existing = by_key.get(job.dedup_key)
+        if existing is None and url_norm and role_core:
+            existing = by_url_role.get((url_norm, role_core))
+        if existing is None and comp_norm and not is_generic_company(job.company) and role_core:
+            existing = by_comp_role.get((comp_norm, role_core))
+        if existing is None and role_core and city_tok and exp_tok:
+            cand = by_anon_sig.get((role_core, city_tok, exp_tok))
+            if cand is not None and (
+                is_generic_company(job.company) or is_generic_company(cand.company)
+            ):
+                existing = cand
+
+        if existing is not None:
+            for mail in job.hr_emails:
+                if mail not in existing.hr_emails:
+                    existing.hr_emails.append(mail)
+            for phone in job.hr_phones:
+                if phone not in existing.hr_phones:
+                    existing.hr_phones.append(phone)
+            if not existing.hr_name and job.hr_name:
+                existing.hr_name = job.hr_name
+            continue
+
+        kept.append(job)
+        by_key[job.dedup_key] = job
+        if url_norm and role_core:
+            by_url_role.setdefault((url_norm, role_core), job)
+        if comp_norm and not is_generic_company(job.company) and role_core:
+            by_comp_role.setdefault((comp_norm, role_core), job)
+        if role_core and city_tok and exp_tok:
+            by_anon_sig.setdefault((role_core, city_tok, exp_tok), job)
+
+    return sorted(kept, key=lambda j: j.score, reverse=True)
+
+
 async def run_pipeline(
     config: AppConfig,
     *,
@@ -117,6 +186,8 @@ async def run_pipeline(
     include_seen_in_report: bool = False,
     enrich_contacts: bool | None = None,
     dry_run: bool = False,
+    city_filters: list[str] | tuple[str, ...] | None = None,
+    export_reports: bool = False,
 ) -> PipelineResult:
     """Run all collectors, filter QA roles by target years, save to SQLite, and dispatch reports."""
     collectors = build_collectors(config)
@@ -130,8 +201,7 @@ async def run_pipeline(
 
         total_raw = 0
         errors: list[str] = []
-        deduped_matches: dict[str, JobListing] = {}
-        seen_urls: set[str] = set()
+        raw_matched: list[JobListing] = []
 
         for collector, res in zip(collectors, raw_results):
             if isinstance(res, BaseException):
@@ -151,6 +221,7 @@ async def run_pipeline(
                     max_exp=config.max_experience_years,
                     include_unspecified_exp=config.include_unspecified_experience,
                     spoken_languages=config.spoken_languages,
+                    max_age_days=config.max_job_age_days,
                 )
                 if not matched:
                     continue
@@ -197,17 +268,9 @@ async def run_pipeline(
                     hr_name=contacts.recruiter_name or "",
                     score=score,
                 )
+                raw_matched.append(listing)
 
-                norm_url = (raw.apply_url or raw.source_url or "").strip().lower().rstrip("/")
-                existing = deduped_matches.get(key)
-                if existing is None and norm_url and norm_url in seen_urls:
-                    continue
-                if existing is None or listing.score > existing.score:
-                    deduped_matches[key] = listing
-                    if norm_url:
-                        seen_urls.add(norm_url)
-
-        matched_list = sorted(deduped_matches.values(), key=lambda j: j.score, reverse=True)
+        matched_list = _deduplicate_listings(raw_matched)
 
         if should_enrich and matched_list and not dry_run:
             await _enrich_missing_contacts(client, matched_list, config.max_contact_enrich_pages)
@@ -220,7 +283,11 @@ async def run_pipeline(
             new_jobs, _ = storage.upsert_jobs(matched_list)
             storage.record_run(total_raw, len(matched_list), new_jobs, errors)
 
-        report_jobs = matched_list if (include_seen_in_report or not new_jobs) else new_jobs
+        report_jobs = matched_list if include_seen_in_report else new_jobs
+        if city_filters:
+            report_jobs = [
+                j for j in report_jobs if matches_cities(j.location, j.title, city_filters)
+            ]
         tz = resolve_timezone(config.timezone)
         stamp = datetime.now(tz=tz).strftime("%Y-%m-%d_%H%M")
         generated_str = datetime.now(tz=tz).strftime("%Y-%m-%d %H:%M %Z")
@@ -228,7 +295,7 @@ async def run_pipeline(
         exp_window = f"{config.min_experience_years}-{config.max_experience_years}"
         excel_path: Path | None = None
         csv_path: Path | None = None
-        if config.send_excel_in_telegram:
+        if config.send_excel_in_telegram or export_reports:
             excel_path = config.reports_dir / f"qa_automation_jobs_{stamp}.xlsx"
             export_excel_report(
                 report_jobs,
@@ -237,7 +304,7 @@ async def run_pipeline(
                 total_raw_fetched=total_raw,
                 exp_window=exp_window,
             )
-        if config.send_csv_in_telegram:
+        if config.send_csv_in_telegram or export_reports:
             csv_path = config.reports_dir / f"qa_automation_jobs_{stamp}.csv"
             export_csv_report(report_jobs, csv_path)
 
@@ -260,7 +327,7 @@ async def run_pipeline(
         tg_messages = [p.text for p in tg_payloads]
 
         telegram_sent = False
-        if send_telegram and not dry_run and config.telegram_configured:
+        if send_telegram and not dry_run and config.telegram_configured and report_jobs:
             tg = TelegramBotClient(config.telegram_bot_token)
             for chat_id in config.telegram_chat_ids:
                 await tg.send_payloads(client, chat_id, tg_payloads)

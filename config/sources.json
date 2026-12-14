@@ -13,7 +13,8 @@
     "twilio",
     "sumup",
     "capco",
-    "legion"
+    "legion",
+    "akko"
   ],
   "lever_boards": [
     "palantir",
@@ -29,24 +30,33 @@
     "certifyos",
     "linear",
     "deel",
-    "emergentlabs"
+    "emergentlabs",
+    "buspatrol",
+    "ciroos",
+    "bolna"
   ],
   "workable_boards": [
     "virallens",
     "mercari",
     "talent-worx",
-    "codework"
+    "codework",
+    "jove"
   ],
   "smartrecruiters_boards": [
     "increasingly",
     "necsoftware",
     "customsoft",
-    "eurofins"
+    "eurofins",
+    "shipsy",
+    "vizexperts",
+    "finitehrconsulting",
+    "testingxperts"
   ],
   "recruitee_boards": [
     "transperfect",
     "toku",
-    "aftershoot"
+    "aftershoot",
+    "infoprolearning"
   ],
   "rss_feeds": [
     {
@@ -80,7 +90,9 @@
     "india": [
       "QA Automation Engineer 3 to 5 years India",
       "SDET Selenium Playwright Java Python India",
-      "Automation Test Engineer Bengaluru Pune Hyderabad Noida"
+      "Automation Test Engineer Bengaluru Pune Hyderabad Noida",
+      "QA Automation Engineer SDET Gurgaon Gurugram Delhi NCR",
+      "QA Automation Engineer SDET Noida Mohali Chandigarh"
     ],
     "remote": [
       "QA Automation Engineer remote",

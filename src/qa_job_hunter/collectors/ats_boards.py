@@ -179,7 +179,12 @@ class ATSBoardsCollector(BaseCollector):
                     description=self._clean_html_text(item.get("description") or ""),
                     apply_url=str(item.get("url") or f"https://apply.workable.com/{board}/j/{shortcode}/"),
                     source_url=f"https://apply.workable.com/{board}/",
-                    posted_at=str(item.get("published_at") or ""),
+                    posted_at=str(
+                        item.get("published_at")
+                        or item.get("published_on")
+                        or item.get("created_at")
+                        or ""
+                    ),
                     remote_hint=True if remote else None,
                     employment_type_hint=str(item.get("employment_type") or ""),
                     tags=[dept] if dept else [],

@@ -95,7 +95,7 @@ class JSearchCollector(BaseCollector):
         flat_queries = [
             (bucket, q)
             for bucket, q_list in self.queries.items()
-            for q in q_list[:2]
+            for q in q_list
         ]
 
         for bucket, query in flat_queries:
@@ -175,7 +175,7 @@ class SerpAPIJobsCollector(BaseCollector):
         errors: list[str] = []
 
         for bucket, q_list in self.queries.items():
-            for query in q_list[:1]:
+            for query in q_list:
                 params = {
                     "engine": "google_jobs",
                     "q": query,

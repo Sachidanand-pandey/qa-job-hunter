@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from pathlib import Path
 import sys
 import unittest
@@ -9,10 +10,13 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from qa_job_hunter.filters import (  # noqa: E402
+    DEFAULT_TARGET_CITIES,
     analyze_experience,
     classify_location_and_visa,
     evaluate_raw_job,
+    is_fresh_job,
     is_qa_automation_role,
+    matches_cities,
 )
 from qa_job_hunter.models import JobCategory, RawJob  # noqa: E402
 
@@ -162,6 +166,10 @@ class TestFilters(unittest.TestCase):
             "Faridabad, Haryana",
             "Pan India",
             "Lucknow, Uttar Pradesh",
+            "India - Manesar",
+            "Delhi/NCR",
+            "SAS Nagar, Punjab",
+            "Zirakpur, Punjab",
         ):
             job = RawJob(
                 source="SmartRecruiters:necsoftware",
@@ -175,6 +183,49 @@ class TestFilters(unittest.TestCase):
             loc = classify_location_and_visa(job, job.description)
             self.assertEqual(loc.category, JobCategory.INDIA, msg=location_text)
             self.assertEqual(loc.country, "India", msg=location_text)
+
+    def test_ncr_and_mohali_city_matching_and_philippines_ncr_guard(self) -> None:
+        self.assertTrue(matches_cities("Gurugram, Haryana, India", "", list(DEFAULT_TARGET_CITIES)))
+        self.assertTrue(matches_cities("India - Manesar", "", ["gurgaon"]))
+        self.assertTrue(matches_cities("Sector 63, Noida", "", ["noida"]))
+        self.assertTrue(matches_cities("New Delhi, DL, India", "", ["delhi ncr"]))
+        self.assertTrue(matches_cities("SAS Nagar, Punjab", "", ["mohali"]))
+        self.assertTrue(matches_cities("Zirakpur, Punjab", "", ["mohali"]))
+        self.assertFalse(matches_cities("Bengaluru, India", "", list(DEFAULT_TARGET_CITIES)))
+
+        ph_ncr = RawJob(
+            source="Test",
+            external_id="ph-ncr",
+            title="QA Engineer",
+            company="ManilaCo",
+            location="Manila, NCR, Philippines",
+            description="4 years Playwright.",
+            apply_url="https://example.com/ph",
+        )
+        ph_loc = classify_location_and_visa(ph_ncr, ph_ncr.description)
+        self.assertNotEqual(ph_loc.country, "India")
+
+    def test_freshness_filter_rejects_old_postings(self) -> None:
+        now = datetime(2026, 12, 14, 12, 0, tzinfo=timezone.utc)
+        self.assertTrue(is_fresh_job("2026-12-12 09:40 UTC", max_age_days=14, now=now))
+        self.assertTrue(is_fresh_job("Sat, 12 Dec 2026 18:33:29 +0000", max_age_days=14, now=now))
+        self.assertTrue(is_fresh_job("", max_age_days=14, now=now))
+        self.assertFalse(is_fresh_job("2015-11-21T11:54:41.000Z", max_age_days=14, now=now))
+        self.assertFalse(is_fresh_job("2026-11-15T10:00:00Z", max_age_days=14, now=now))
+        self.assertTrue(is_fresh_job("2026-11-15T10:00:00Z", max_age_days=0, now=now))
+
+        stale_job = RawJob(
+            source="SmartRecruiters:vizexperts",
+            external_id="old-1",
+            title="QA Engineer - GIS",
+            company="VizExperts",
+            location="New Delhi, DL, India",
+            description="3-5 years Python and Playwright.",
+            apply_url="https://example.com/old",
+            posted_at="2015-11-21T11:54:41.000Z",
+        )
+        matched, _, _, _, _ = evaluate_raw_job(stale_job, max_age_days=14, now=now)
+        self.assertFalse(matched)
 
     def test_freelance_vs_permanent_contract(self) -> None:
         freelance_job = RawJob(

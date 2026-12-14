@@ -8,7 +8,16 @@ from pathlib import Path
 import sqlite3
 from typing import Any
 
-from qa_job_hunter.models import JobCategory, JobListing
+from qa_job_hunter.filters import is_fresh_job, matches_cities
+from qa_job_hunter.models import (
+    JobCategory,
+    JobListing,
+    _normalize_token,
+    is_generic_company,
+    normalize_city_token,
+    normalize_exp_token,
+    normalize_role_core,
+)
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -113,14 +122,57 @@ class JobStorage:
 
         conn = self._connect()
         try:
-            for job in listings:
-                row = conn.execute(
-                    "SELECT first_seen_at, hr_emails_json, hr_phones_json, hr_name "
-                    "FROM jobs WHERE dedup_key = ?",
-                    (job.dedup_key,),
-                ).fetchone()
+            existing_rows = conn.execute(
+                "SELECT dedup_key, company, title, location, experience_text, apply_url, source_url, "
+                "first_seen_at, hr_emails_json, hr_phones_json, hr_name FROM jobs"
+            ).fetchall()
 
-                if row is None:
+            by_key: dict[str, dict[str, Any]] = {}
+            by_url_role: dict[tuple[str, str], dict[str, Any]] = {}
+            by_comp_role: dict[tuple[str, str], dict[str, Any]] = {}
+            by_anon_sig: dict[tuple[str, str, str], dict[str, Any]] = {}
+
+            def _index_row(rec: dict[str, Any]) -> None:
+                by_key[rec["dedup_key"]] = rec
+                role_core = normalize_role_core(rec["title"], rec["company"])
+                comp_norm = _normalize_token(rec["company"])
+                city_tok = normalize_city_token(rec["location"])
+                exp_tok = normalize_exp_token(rec["experience_text"])
+                url_norm = (rec["apply_url"] or rec["source_url"] or "").strip().lower().rstrip("/")
+                if url_norm and role_core:
+                    by_url_role.setdefault((url_norm, role_core), rec)
+                if comp_norm and not is_generic_company(rec["company"]) and role_core:
+                    by_comp_role.setdefault((comp_norm, role_core), rec)
+                if role_core and city_tok and exp_tok:
+                    existing_rec = by_anon_sig.get((role_core, city_tok, exp_tok))
+                    if existing_rec is None or (
+                        is_generic_company(existing_rec["company"]) and not is_generic_company(rec["company"])
+                    ):
+                        by_anon_sig[(role_core, city_tok, exp_tok)] = rec
+
+            for r in existing_rows:
+                _index_row(dict(r))
+
+            for job in listings:
+                role_core = normalize_role_core(job.title, job.company)
+                comp_norm = _normalize_token(job.company)
+                city_tok = normalize_city_token(job.location)
+                exp_tok = normalize_exp_token(job.experience_text)
+                url_norm = (job.apply_url or job.source_url or "").strip().lower().rstrip("/")
+
+                matched = by_key.get(job.dedup_key)
+                if matched is None and url_norm and role_core:
+                    matched = by_url_role.get((url_norm, role_core))
+                if matched is None and comp_norm and not is_generic_company(job.company) and role_core:
+                    matched = by_comp_role.get((comp_norm, role_core))
+                if matched is None and role_core and city_tok and exp_tok:
+                    cand = by_anon_sig.get((role_core, city_tok, exp_tok))
+                    if cand is not None and (
+                        is_generic_company(job.company) or is_generic_company(cand["company"])
+                    ):
+                        matched = cand
+
+                if matched is None:
                     job.is_new = True
                     job.first_seen_at = now_iso
                     job.last_seen_at = now_iso
@@ -165,13 +217,28 @@ class JobStorage:
                             job.last_seen_at,
                         ),
                     )
+                    _index_row(
+                        {
+                            "dedup_key": job.dedup_key,
+                            "company": job.company,
+                            "title": job.title,
+                            "location": job.location,
+                            "experience_text": job.experience_text,
+                            "apply_url": job.apply_url,
+                            "source_url": job.source_url,
+                            "first_seen_at": job.first_seen_at,
+                            "hr_emails_json": json.dumps(job.hr_emails),
+                            "hr_phones_json": json.dumps(job.hr_phones),
+                            "hr_name": job.hr_name,
+                        }
+                    )
                     new_jobs.append(job)
                 else:
-                    merged_emails = _merge_unique(json.loads(row["hr_emails_json"]), job.hr_emails)
-                    merged_phones = _merge_unique(json.loads(row["hr_phones_json"]), job.hr_phones)
-                    merged_name = job.hr_name or row["hr_name"] or ""
+                    merged_emails = _merge_unique(json.loads(matched["hr_emails_json"]), job.hr_emails)
+                    merged_phones = _merge_unique(json.loads(matched["hr_phones_json"]), job.hr_phones)
+                    merged_name = job.hr_name or matched["hr_name"] or ""
                     job.is_new = False
-                    job.first_seen_at = row["first_seen_at"]
+                    job.first_seen_at = matched["first_seen_at"]
                     job.last_seen_at = now_iso
                     job.hr_emails = merged_emails
                     job.hr_phones = merged_phones
@@ -195,9 +262,12 @@ class JobStorage:
                             merged_name,
                             job.score,
                             now_iso,
-                            job.dedup_key,
+                            matched["dedup_key"],
                         ),
                     )
+                    matched["hr_emails_json"] = json.dumps(merged_emails)
+                    matched["hr_phones_json"] = json.dumps(merged_phones)
+                    matched["hr_name"] = merged_name
                     existing_jobs.append(job)
             conn.commit()
         finally:
@@ -249,6 +319,8 @@ class JobStorage:
         category: JobCategory | None = None,
         only_with_contacts: bool = False,
         since_iso: str | None = None,
+        cities: list[str] | tuple[str, ...] | None = None,
+        max_age_days: int | None = None,
         limit: int = 200,
     ) -> list[JobListing]:
         """Query stored job listings ordered by recency and relevance score."""
@@ -265,8 +337,10 @@ class JobStorage:
             params.append(since_iso)
 
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-        sql = f"SELECT * FROM jobs {where} ORDER BY first_seen_at DESC, score DESC LIMIT ?"
-        params.append(limit)
+        sql = f"SELECT * FROM jobs {where} ORDER BY first_seen_at DESC, score DESC"
+        if not cities and not max_age_days:
+            sql += " LIMIT ?"
+            params.append(limit)
 
         conn = self._connect()
         try:
@@ -274,7 +348,12 @@ class JobStorage:
         finally:
             conn.close()
 
-        return [self._row_to_listing(r) for r in rows]
+        listings = [self._row_to_listing(r) for r in rows]
+        if max_age_days and max_age_days > 0:
+            listings = [j for j in listings if is_fresh_job(j.posted_at, max_age_days=max_age_days)]
+        if cities:
+            listings = [j for j in listings if matches_cities(j.location, j.title, cities)]
+        return listings[:limit]
 
     def get_stats(self) -> dict[str, Any]:
         """Return overall job counts, HR contact totals, and last run metrics."""

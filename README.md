@@ -22,12 +22,14 @@ It scans free public job APIs & company ATS boards, extracts any publicly posted
 ## Free Data Sources Included Out of the Box (Zero API Keys Required)
 
 - Matches **3–5 years** QA roles (**QA Automation, SDET, Manual Testing, Software Test Engineer, QA Engineer**) across **Freelance / Contract**, **India (all major cities, states & Pan-India)**, **Remote**, and **Visa-Sponsored Onsite**
+- Filters out stale postings older than **`MAX_JOB_AGE_DAYS=14`** (configurable in `.env`) and strictly suppresses repeated/duplicate postings across runs (`run_daily.py`, `/run`, and GitHub Actions)
 - Automatically filters out visa-sponsored / EU postings that require non-English/non-Hindi fluency (e.g., mandatory German C1 or Dutch) while keeping English-friendly roles (`SPOKEN_LANGUAGES=english,hindi` in `.env`)
 - **Arbeitnow API** & **Landing.jobs API** (EU/international relocation & visa-sponsored roles)
 - **Greenhouse, Lever, Ashby, Workable, SmartRecruiters & Recruitee Public ATS Boards** (hidden direct-company career portals including India-hiring boards in `config/sources.json`, tagged `Hidden Direct ATS`)
 - **Hacker News Who Is Hiring (Algolia API)** (high-signal hidden founder/team comments often including direct hiring emails)
 - **Remotive**, **Jobicy (incl. India geo)**, **RemoteOK**, **Himalayas (incl. India/QA & RSS)**, & **Working Nomads** (Remote QA, Manual, Test Engineer & Freelance roles)
 - **Public RSS Feeds** (WeWorkRemotely, Startup.jobs Engineering/Remote, Himalayas RSS) & optional **Public Telegram Job Channels** (`t.me/s/<channel>` configured in `config/sources.json`)
+- **QAJobsIndia Public Feed** (`qajobsindia.com` public QA job API & daily free job pages covering Gurgaon/Gurugram, Noida, Delhi NCR, Mohali/Chandigarh & Pan-India)
 
 ### Optional Free-Tier API Keys (for Even Broader India / Naukri / LinkedIn / Google Jobs Coverage)
 If you want aggregated listings from LinkedIn, Naukri, Indeed, and Google Jobs too, you can optionally paste free-tier keys into `.env`:
@@ -70,6 +72,10 @@ Test locally without sending Telegram:
 ```powershell
 python run_daily.py --no-telegram --include-seen
 ```
+Filter a local report to specific cities (keeping full SQLite storage intact):
+```powershell
+python run_daily.py --no-telegram --include-seen --cities "gurgaon,noida,delhi ncr,mohali" --export-reports
+```
 Run live and send report + Excel file to Telegram:
 ```powershell
 python run_daily.py
@@ -92,6 +98,8 @@ Available Telegram commands:
 - `/visa` — Show Foreign Onsite jobs with Visa Sponsorship
 - `/remote` — Show Remote QA Automation jobs
 - `/india` — Show India QA Automation jobs
+- `/ncr` — Show Gurgaon, Noida, Delhi NCR & Mohali QA jobs
+- `/city <name>` — Filter stored jobs by city (e.g. `/city mohali` or `/city gurgaon,noida`)
 - `/contacts` — Show jobs where HR phone or email was extracted
 - `/export` — Download latest `.xlsx` and `.csv` reports in Telegram
 - `/stats` — View SQLite database counts and last scan status

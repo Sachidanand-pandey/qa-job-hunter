@@ -57,7 +57,35 @@ class HNHiringCollector(BaseCollector):
                     parts = [p.strip() for p in first_line.split("|") if p.strip()]
                     company = parts[0][:80] if parts else f"HN Poster ({hit.get('author') or 'team'})"
                     title = " | ".join(parts[1:3])[:120] if len(parts) > 1 else first_line[:120]
-                    location = " | ".join(p for p in parts[1:] if any(tok in p.lower() for tok in ("remote", "india", "eu", "uk", "berlin", "london", "onsite", "visa", "relocat")))
+                    location = " | ".join(
+                        p
+                        for p in parts[1:]
+                        if any(
+                            tok in p.lower()
+                            for tok in (
+                                "remote",
+                                "india",
+                                "gurgaon",
+                                "gurugram",
+                                "noida",
+                                "delhi",
+                                "ncr",
+                                "mohali",
+                                "chandigarh",
+                                "bengaluru",
+                                "bangalore",
+                                "pune",
+                                "hyderabad",
+                                "eu",
+                                "uk",
+                                "berlin",
+                                "london",
+                                "onsite",
+                                "visa",
+                                "relocat",
+                            )
+                        )
+                    )
                     if not location:
                         location = first_line[:120]
 

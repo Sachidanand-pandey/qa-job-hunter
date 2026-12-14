@@ -89,6 +89,7 @@ class AppConfig:
     min_experience_years: int = 3
     max_experience_years: int = 5
     include_unspecified_experience: bool = True
+    max_job_age_days: int = 14
     spoken_languages: list[str] = field(default_factory=lambda: ["english", "hindi"])
 
     daily_run_time: str = "05:40"
@@ -167,6 +168,7 @@ def load_config(project_root: Path | None = None, env_file: Path | None = None) 
         include_unspecified_experience=_parse_bool(
             os.getenv("INCLUDE_UNSPECIFIED_EXPERIENCE"), True
         ),
+        max_job_age_days=_parse_int(os.getenv("MAX_JOB_AGE_DAYS"), 14),
         spoken_languages=[
             lang.lower()
             for lang in _parse_csv_list(os.getenv("SPOKEN_LANGUAGES"), ["english", "hindi"])

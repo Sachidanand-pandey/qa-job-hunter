@@ -24,6 +24,7 @@ from qa_job_hunter.collectors.public_boards import (  # noqa: E402
     RemoteOKCollector,
     RemotiveCollector,
 )
+from qa_job_hunter.collectors.qajobs_india import QAJobsIndiaCollector  # noqa: E402
 from qa_job_hunter.collectors.rss_feeds import (  # noqa: E402
     RSSFeedsCollector,
     TelegramPublicChannelCollector,
@@ -306,7 +307,7 @@ class TestCollectors(unittest.IsolatedAsyncioTestCase):
                                 },
                                 "description": "<p>3-5 years Playwright &amp; Python.</p>",
                                 "url": "https://apply.workable.com/virallens/j/WK101/",
-                                "published_at": "2026-12-12",
+                                "published_on": "2026-12-12",
                             }
                         ],
                     },
@@ -397,6 +398,7 @@ class TestCollectors(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Hyderabad", wk_job.location)
         self.assertTrue(wk_job.remote_hint)
         self.assertEqual(wk_job.country_hint, "India")
+        self.assertEqual(wk_job.posted_at, "2026-12-12")
 
         sr_job = by_source["SmartRecruiters:necsoftware"]
         self.assertEqual(sr_job.location, "Pune, Maharashtra, India")
@@ -445,6 +447,81 @@ class TestCollectors(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any("query=qa" in u for u in seen_urls))
         self.assertEqual(len(jobicy_res.jobs), 1)
         self.assertEqual(jobicy_res.jobs[0].location, "India")
+
+    async def test_qajobs_india_collector_parses_ncr_mohali_and_free_emails(self) -> None:
+        api_items = [
+            {
+                "id": 101,
+                "date": "2026-12-14T13:10:00",
+                "link": "https://qajobsindia.com/job/qa-engineer-noida/",
+                "title": {"rendered": "QA Engineer (Manual + Automation) Job in Noida (4+ Years)"},
+                "content": {
+                    "rendered": (
+                        '<p class="qvs-lead">QA Engineer Job in Noida : Mango Analytics is hiring a '
+                        "QA Engineer (Manual + Automation) in Noida for candidates with 4+ Years of experience.</p>"
+                        "<p>Selenium, Playwright, API Testing.</p>"
+                        '<div id="rank-math-toc">Table of Contents Mohali and Chandigarh</div>'
+                        '<div class="qvs-faq">Where is this job located? This job is based in Noida. Work type: Onsite, Automation.</div>'
+                    )
+                },
+            },
+            {
+                "id": 102,
+                "date": "2026-12-14T10:50:00",
+                "link": "https://qajobsindia.com/job/sdet-gurugram/",
+                "title": {"rendered": "SDET &#8211; Pune, Bengaluru (4&#8211;5 years)"},
+                "content": {
+                    "rendered": (
+                        '<p class="qvs-lead">SDET: Python Automation Job in Gurugram : EPAM is hiring a SDET in Pune for candidates with 4-5 years.</p>'
+                        "<p>Locations: Pune, Bengaluru, Noida/Gurugram, Mohali Interview Date: 15 Dec 2026.</p>"
+                        '<div id="rank-math-toc">Table of Contents</div>'
+                    )
+                },
+            },
+        ]
+        tg_html = '<a href="https://qajobsindia.com/daily-qa-jobs/free-qa-jobs-14-december-2026/">Today</a>'
+        free_html = """
+        <div class="job-card">
+          <div>JOB 1 OF 1</div>
+          <div>QA Automation Engineer</div>
+          <div>NCRSoft is looking for a QA Automation Engineer to build tests.</div>
+          <div>Location</div><div>Gurgaon</div>
+          <div>Experience</div><div>3-5 Years</div>
+          <div>Work mode</div><div>Hybrid</div>
+          <div>Job description</div><div>Playwright and Java automation.</div>
+          <div>HR EMAIL</div>
+          <a href="mailto:hr@ncrsoft.in?subject=QA">Apply via email</a>
+        </div>
+        """
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            url_str = str(request.url)
+            if "wp-json/wp/v2/qaji_job" in url_str:
+                return httpx.Response(200, json=api_items)
+            if "t.me/s/dailyjobs2024" in url_str:
+                return httpx.Response(200, text=tg_html)
+            if "free-qa-jobs-14-december-2026" in url_str:
+                return httpx.Response(200, text=free_html)
+            return httpx.Response(404)
+
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport) as client:
+            res = await QAJobsIndiaCollector(city_searches=("", "noida"), max_free_daily_pages=1).collect(client)
+
+        self.assertEqual(len(res.jobs), 3)
+        by_id = {j.external_id: j for j in res.jobs}
+        self.assertEqual(by_id["qaji:101"].company, "Mango Analytics")
+        self.assertEqual(by_id["qaji:101"].location, "Noida")
+        self.assertNotIn("Mohali and Chandigarh", by_id["qaji:101"].description)
+        self.assertEqual(by_id["qaji:102"].company, "EPAM")
+        self.assertIn("Noida/Gurugram", by_id["qaji:102"].location)
+        self.assertIn("Mohali", by_id["qaji:102"].location)
+        self.assertNotIn("Interview Date", by_id["qaji:102"].location)
+        free_job = next(j for j in res.jobs if j.source == "QAJobsIndia-Free")
+        self.assertEqual(free_job.company, "NCRSoft")
+        self.assertEqual(free_job.location, "Gurgaon")
+        self.assertEqual(free_job.posted_at, "2026-12-14")
+        self.assertEqual(free_job.raw_emails, ["hr@ncrsoft.in"])
 
 
 if __name__ == "__main__":
