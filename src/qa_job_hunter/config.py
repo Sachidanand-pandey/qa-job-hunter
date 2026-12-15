@@ -96,7 +96,7 @@ class AppConfig:
     timezone: str = "Asia/Kolkata"
 
     enrich_job_page_contacts: bool = True
-    max_contact_enrich_pages: int = 40
+    max_contact_enrich_pages: int = 80
 
     max_jobs_per_category_in_message: int = 15
     send_excel_in_telegram: bool = False
@@ -179,7 +179,7 @@ def load_config(project_root: Path | None = None, env_file: Path | None = None) 
             os.getenv("ENRICH_JOB_PAGE_CONTACTS"), True
         ),
         max_contact_enrich_pages=_parse_int(
-            os.getenv("MAX_CONTACT_ENRICH_PAGES"), 40
+            os.getenv("MAX_CONTACT_ENRICH_PAGES"), 80
         ),
         max_jobs_per_category_in_message=_parse_int(
             os.getenv("MAX_JOBS_PER_CATEGORY_IN_MESSAGE"), 15

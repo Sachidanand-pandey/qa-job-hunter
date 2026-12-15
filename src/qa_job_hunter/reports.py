@@ -13,6 +13,7 @@ from xml.sax.saxutils import escape as xml_escape
 import zipfile
 
 from qa_job_hunter.config import resolve_timezone
+from qa_job_hunter.contact_extractor import select_company_apply_url
 from qa_job_hunter.models import JobCategory, JobListing
 from qa_job_hunter.pitch_builder import (
     CandidateProfile,
@@ -67,7 +68,12 @@ def _job_to_row(job: JobListing) -> list[str]:
         job.salary or "Not disclosed",
         job.posted_at or "",
         job.source,
-        job.apply_url or job.source_url,
+        select_company_apply_url(job.apply_url, job.source_url)
+        or (
+            "Apply via HR Contact (portal omitted)"
+            if job.has_hr_contact
+            else "Company site not listed (portal omitted)"
+        ),
         job.first_seen_at,
     ]
 
@@ -296,7 +302,8 @@ def _format_job_card_html(
     desc_snippet = html.escape(_shorten_description(job.description, max_chars=280))
     hr_mail = html.escape(", ".join(job.hr_emails[:2])) if job.hr_emails else "Not publicly listed"
     hr_phone = html.escape(", ".join(job.hr_phones[:2])) if job.hr_phones else "Not publicly listed"
-    apply_url = html.escape(job.apply_url or job.source_url, quote=True)
+    company_url = select_company_apply_url(job.apply_url, job.source_url)
+    apply_url = html.escape(company_url, quote=True)
 
     type_badge = f"{html.escape(job.employment_type)} • {html.escape(job.work_mode)}"
     lines = [
@@ -322,6 +329,14 @@ def _format_job_card_html(
         ) or job.source == "HN-WhoIsHiring"
         source_badge = f"{html.escape(job.source)} • Hidden Direct ATS" if is_hidden else html.escape(job.source)
         lines.append(f'   🔗 <a href="{apply_url}">Apply / View Full Job</a> ({source_badge})')
+    elif job.has_hr_contact:
+        lines.append(
+            f"   ✉️ <i>Apply via HR Mail / HR No above ({html.escape(job.source)} portal link omitted)</i>"
+        )
+    else:
+        lines.append(
+            f"   ⚠️ <i>Company site apply link not found ({html.escape(job.source)} portal link omitted)</i>"
+        )
     return "\n".join(lines)
 
 

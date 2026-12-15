@@ -11,9 +11,15 @@ import httpx
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from qa_job_hunter.contact_extractor import (  # noqa: E402
+    discover_company_origin_by_name,
     extract_company_origin,
     extract_contacts_from_text,
+    extract_direct_apply_url,
     fetch_company_recruiting_contacts,
+    is_company_apply_url,
+    is_direct_ats_url,
+    is_job_portal_url,
+    select_company_apply_url,
 )
 
 
@@ -107,6 +113,71 @@ class TestCompanyContactDiscovery(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(info.emails, ["talent@acmetech.io"])
         self.assertEqual(info.recruiter_name, "Riya Verma")
+
+    def test_decodes_cfemail_and_prioritizes_ta_prefix(self) -> None:
+        html_doc = (
+            'Sales: <a href="mailto:info@carpl.ai">info</a> '
+            'Talent Acquisition: <span class="__cf_email__" data-cfemail="5521341536342725397b343c">[protected]</span> '
+            'or talentacquisition@carpl.ai'
+        )
+        info = extract_contacts_from_text(html_doc)
+        self.assertIn("ta@carpl.ai", info.emails)
+        self.assertIn("talentacquisition@carpl.ai", info.emails)
+        self.assertLess(info.emails.index("ta@carpl.ai"), info.emails.index("info@carpl.ai"))
+
+    def test_url_classification_and_direct_apply_extraction(self) -> None:
+        self.assertTrue(is_job_portal_url("https://qajobsindia.com/job/qa-1"))
+        self.assertTrue(is_job_portal_url("https://remotive.com/remote-jobs/qa/123"))
+        self.assertFalse(is_company_apply_url("https://qajobsindia.com/job/qa-1"))
+        self.assertTrue(is_direct_ats_url("https://jobs.lever.co/carpl/123"))
+        self.assertTrue(is_company_apply_url("https://jobs.lever.co/carpl/123"))
+        self.assertTrue(is_company_apply_url("https://carpl.ai/careers"))
+        self.assertTrue(is_company_apply_url("https://forms.gle/abc123"))
+        self.assertEqual(
+            select_company_apply_url("https://qajobsindia.com/job/qa-1", "https://carpl.ai/careers"),
+            "https://carpl.ai/careers",
+        )
+        self.assertEqual(select_company_apply_url("https://qajobsindia.com/job/qa-1", ""), "")
+
+        portal_html = (
+            '<a href="https://qajobsindia.com/pricing">Premium</a>'
+            '<a href="https://doubleclick.net/ad">Ad</a>'
+            '<a href="https://jobs.lever.co/carpl/qa-engineer">Apply on Company Site</a>'
+        )
+        extracted = extract_direct_apply_url(portal_html, "https://qajobsindia.com/job/1", "CARPL.ai")
+        self.assertEqual(extracted, "https://jobs.lever.co/carpl/qa-engineer")
+
+    async def test_discovers_company_origin_by_name_and_returns_careers_apply_url(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            url = str(request.url)
+            if url == "https://carpl.ai":
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/html"},
+                    text="<html><head><title>CARPL.ai - Medical Imaging AI</title></head><body><h1>CARPL.ai</h1></body></html>",
+                )
+            if url == "https://carpl.ai/careers":
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/html"},
+                    text="<html><body><h1>Careers at CARPL</h1><p>Explore open QA & AI engineering roles with our team.</p></body></html>",
+                )
+            if url == "https://fakefirm.com":
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/html"},
+                    text="<html><head><title>Domain for sale - Buy now</title></head><body>Unrelated parked page</body></html>",
+                )
+            return httpx.Response(404)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            origin = await discover_company_origin_by_name(client, "CARPL.ai")
+            self.assertEqual(origin, "https://carpl.ai")
+            self.assertIsNone(await discover_company_origin_by_name(client, "FakeFirm"))
+
+            info = await fetch_company_recruiting_contacts(client, "https://carpl.ai")
+            self.assertEqual(info.emails, [])
+            self.assertEqual(info.company_apply_url, "https://carpl.ai/careers")
 
 
 if __name__ == "__main__":

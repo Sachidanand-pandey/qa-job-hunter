@@ -27,6 +27,7 @@ class ContactInfo:
     phones: list[str] = field(default_factory=list)
     recruiter_name: str | None = None
     contact_url: str | None = None
+    company_apply_url: str | None = None
 
     @property
     def has_direct_contact(self) -> bool:
@@ -45,6 +46,8 @@ class ContactInfo:
             self.recruiter_name = other.recruiter_name
         if not self.contact_url and other.contact_url:
             self.contact_url = other.contact_url
+        if not self.company_apply_url and other.company_apply_url:
+            self.company_apply_url = other.company_apply_url
 
 
 @dataclass(slots=True)

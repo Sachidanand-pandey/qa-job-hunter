@@ -19,6 +19,7 @@ from qa_job_hunter.collectors.base import BaseCollector, CollectorResult  # noqa
 from qa_job_hunter.config import AppConfig, load_config  # noqa: E402
 from qa_job_hunter.models import JobCategory, JobListing, RawJob  # noqa: E402
 from qa_job_hunter.pipeline import _enrich_missing_contacts, run_pipeline  # noqa: E402
+from qa_job_hunter.storage import JobStorage  # noqa: E402
 
 
 class _FakeCollector(BaseCollector):
@@ -215,6 +216,140 @@ class TestPipelineAndBot(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(job.hr_emails, ["talent@acmecloud.io"])
         self.assertEqual(job.hr_phones, ["+919811100099"])
         self.assertEqual(job.hr_name, "Neha Kapoor")
+
+    async def test_pipeline_upgrades_portal_jobs_to_company_sites_and_drops_portal_only_stubs(self) -> None:
+        class _PortalCollector(BaseCollector):
+            name = "QAJobsIndia"
+
+            async def collect(self, client: httpx.AsyncClient) -> CollectorResult:
+                return CollectorResult(
+                    source=self.name,
+                    jobs=[
+                        RawJob(
+                            source="QAJobsIndia",
+                            external_id="pj-1",
+                            title="QA Automation Engineer",
+                            company="CARPL.ai",
+                            location="Gurugram, Haryana",
+                            description="3-5 years Playwright & Selenium automation experience.",
+                            apply_url="https://qajobsindia.com/job/qa-carpl",
+                            source_url="https://qajobsindia.com/job/qa-carpl",
+                        ),
+                        RawJob(
+                            source="QAJobsIndia",
+                            external_id="pj-2",
+                            title="SDET Engineer",
+                            company="Brickredsys",
+                            location="Noida, UP",
+                            description="4 years Java Selenium API testing.",
+                            apply_url="https://qajobsindia.com/job/qa-brickredsys",
+                            source_url="https://qajobsindia.com/job/qa-brickredsys",
+                        ),
+                        RawJob(
+                            source="QAJobsIndia",
+                            external_id="pj-3",
+                            title="QA Test Engineer",
+                            company="GhostPortal",
+                            location="Bengaluru, Karnataka",
+                            description="3-5 years manual and API testing.",
+                            apply_url="https://qajobsindia.com/job/qa-ghost",
+                            source_url="https://qajobsindia.com/job/qa-ghost",
+                        ),
+                    ],
+                )
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            url = str(request.url)
+            if url == "https://qajobsindia.com/job/qa-carpl":
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/html"},
+                    text="<html><body><p>Apply on QAJobsIndia premium plan</p></body></html>",
+                )
+            if url == "https://carpl.ai":
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/html"},
+                    text="<html><head><title>CARPL.ai</title></head><body><h1>CARPL.ai</h1></body></html>",
+                )
+            if url == "https://carpl.ai/careers":
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/html"},
+                    text="<html><body><h1>Careers</h1><p>Open QA roles on our team.</p></body></html>",
+                )
+            if url == "https://qajobsindia.com/job/qa-brickredsys":
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/html"},
+                    text="<html><body><p>Login or pay to view recruiter details</p></body></html>",
+                )
+            if url == "https://brickredsys.com":
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/html"},
+                    text="<html><head><title>Brickredsys Official</title></head><body><h1>Brickredsys</h1></body></html>",
+                )
+            if url == "https://brickredsys.com/careers":
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/html"},
+                    text="Talent Acquisition: Pooja Nair - ta@brickredsys.com | +91 9811122233",
+                )
+            if "qajobsindia.com/job/qa-ghost" in url:
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/html"},
+                    text="<html><body><p>Paywall portal job only</p></body></html>",
+                )
+            return httpx.Response(404)
+
+        real_async_client = httpx.AsyncClient
+        transport = httpx.MockTransport(handler)
+
+        def fake_async_client(*args: object, **kwargs: object) -> httpx.AsyncClient:
+            return real_async_client(transport=transport)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = AppConfig(
+                project_root=root,
+                data_dir=root / "data",
+                reports_dir=root / "reports",
+                db_path=root / "data" / "jobs.db",
+                enrich_job_page_contacts=True,
+                send_csv_in_telegram=True,
+            )
+            cfg.data_dir.mkdir(parents=True, exist_ok=True)
+            cfg.reports_dir.mkdir(parents=True, exist_ok=True)
+
+            with (
+                patch("qa_job_hunter.pipeline.build_collectors", return_value=[_PortalCollector()]),
+                patch("qa_job_hunter.pipeline.httpx.AsyncClient", side_effect=fake_async_client),
+            ):
+                res = await run_pipeline(cfg, send_telegram=False, export_reports=True)
+
+            report_by_company = {j.company: j for j in res.report_jobs}
+            self.assertIn("CARPL.ai", report_by_company)
+            self.assertEqual(report_by_company["CARPL.ai"].apply_url, "https://carpl.ai/careers")
+            self.assertIn("Brickredsys", report_by_company)
+            self.assertEqual(report_by_company["Brickredsys"].apply_url, "https://brickredsys.com/careers")
+            self.assertEqual(report_by_company["Brickredsys"].hr_emails, ["ta@brickredsys.com"])
+            self.assertEqual(report_by_company["Brickredsys"].hr_phones, ["+919811122233"])
+            self.assertNotIn("GhostPortal", report_by_company)
+
+            stored = JobStorage(cfg.db_path).get_jobs(limit=20)
+            self.assertEqual(len(stored), 3)
+            ghost_row = next(j for j in stored if j.company == "GhostPortal")
+            self.assertEqual(ghost_row.apply_url, "")
+
+            assert res.csv_path is not None
+            csv_text = res.csv_path.read_text(encoding="utf-8-sig")
+            self.assertNotIn("qajobsindia.com", csv_text)
+            self.assertIn("https://carpl.ai/careers", csv_text)
+            self.assertIn("https://brickredsys.com/careers", csv_text)
+            for msg in res.telegram_messages:
+                self.assertNotIn("qajobsindia.com", msg)
 
 
 if __name__ == "__main__":

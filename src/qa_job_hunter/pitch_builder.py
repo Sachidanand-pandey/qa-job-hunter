@@ -9,6 +9,7 @@ import re
 from typing import Any
 from urllib.parse import quote, urlencode
 
+from qa_job_hunter.contact_extractor import select_company_apply_url
 from qa_job_hunter.models import JobCategory, JobListing
 
 MAX_GMAIL_URL_LENGTH = 1400
@@ -294,7 +295,7 @@ def build_job_inline_keyboard(job: JobListing, profile: CandidateProfile) -> lis
         phone_row.append({"text": "📋 Copy HR No", "copy_text": {"text": job.hr_phones[0][:256]}})
         rows.append(phone_row)
 
-    apply_url = (job.apply_url or job.source_url or "").strip()
-    if apply_url.startswith(("http://", "https://")) and " " not in apply_url:
+    apply_url = select_company_apply_url(job.apply_url, job.source_url)
+    if apply_url and " " not in apply_url:
         rows.append([{"text": "🔗 Apply / View Full Job", "url": apply_url}])
     return rows

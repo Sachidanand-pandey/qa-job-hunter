@@ -12,6 +12,7 @@ import httpx
 
 from qa_job_hunter.collectors.base import DEFAULT_HEADERS
 from qa_job_hunter.config import AppConfig, load_config, resolve_timezone
+from qa_job_hunter.contact_extractor import select_company_apply_url
 from qa_job_hunter.filters import DEFAULT_TARGET_CITIES
 from qa_job_hunter.models import JobCategory
 from qa_job_hunter.pipeline import run_pipeline
@@ -133,54 +134,72 @@ class QATelegramBot:
 
         if cmd == "/today":
             today_utc = datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT00:00:00Z")
-            jobs = self.storage.get_jobs(
-                since_iso=today_utc,
-                max_age_days=self.config.max_job_age_days,
+            jobs = self._filter_actionable(
+                self.storage.get_jobs(
+                    since_iso=today_utc,
+                    max_age_days=self.config.max_job_age_days,
+                    limit=60,
+                ),
                 limit=25,
             )
             await self._send_job_list(http, chat_id, "🗓 <b>Jobs Discovered Today</b>", jobs)
             return
 
         if cmd == "/freelance":
-            jobs = self.storage.get_jobs(
-                category=JobCategory.FREELANCE,
-                max_age_days=self.config.max_job_age_days,
+            jobs = self._filter_actionable(
+                self.storage.get_jobs(
+                    category=JobCategory.FREELANCE,
+                    max_age_days=self.config.max_job_age_days,
+                    limit=60,
+                ),
                 limit=20,
             )
             await self._send_job_list(http, chat_id, "💼 <b>Freelance / Contract QA Automation Jobs</b>", jobs)
             return
 
         if cmd == "/visa":
-            jobs = self.storage.get_jobs(
-                category=JobCategory.VISA_ONSITE,
-                max_age_days=self.config.max_job_age_days,
+            jobs = self._filter_actionable(
+                self.storage.get_jobs(
+                    category=JobCategory.VISA_ONSITE,
+                    max_age_days=self.config.max_job_age_days,
+                    limit=60,
+                ),
                 limit=20,
             )
             await self._send_job_list(http, chat_id, "✈️ <b>Visa-Sponsored Foreign Onsite Jobs</b>", jobs)
             return
 
         if cmd == "/remote":
-            jobs = self.storage.get_jobs(
-                category=JobCategory.REMOTE,
-                max_age_days=self.config.max_job_age_days,
+            jobs = self._filter_actionable(
+                self.storage.get_jobs(
+                    category=JobCategory.REMOTE,
+                    max_age_days=self.config.max_job_age_days,
+                    limit=60,
+                ),
                 limit=20,
             )
             await self._send_job_list(http, chat_id, "🌍 <b>Remote QA Automation Jobs</b>", jobs)
             return
 
         if cmd == "/india":
-            jobs = self.storage.get_jobs(
-                category=JobCategory.INDIA,
-                max_age_days=self.config.max_job_age_days,
+            jobs = self._filter_actionable(
+                self.storage.get_jobs(
+                    category=JobCategory.INDIA,
+                    max_age_days=self.config.max_job_age_days,
+                    limit=60,
+                ),
                 limit=20,
             )
             await self._send_job_list(http, chat_id, "🇮🇳 <b>India QA Automation Jobs</b>", jobs)
             return
 
         if cmd == "/ncr":
-            jobs = self.storage.get_jobs(
-                cities=list(DEFAULT_TARGET_CITIES),
-                max_age_days=self.config.max_job_age_days,
+            jobs = self._filter_actionable(
+                self.storage.get_jobs(
+                    cities=list(DEFAULT_TARGET_CITIES),
+                    max_age_days=self.config.max_job_age_days,
+                    limit=80,
+                ),
                 limit=30,
             )
             await self._send_job_list(
@@ -198,9 +217,12 @@ class QATelegramBot:
                 [raw_arg.strip()] if raw_arg.strip() else list(DEFAULT_TARGET_CITIES)
             )
             label = ", ".join(c.title() for c in cities)
-            jobs = self.storage.get_jobs(
-                cities=cities,
-                max_age_days=self.config.max_job_age_days,
+            jobs = self._filter_actionable(
+                self.storage.get_jobs(
+                    cities=cities,
+                    max_age_days=self.config.max_job_age_days,
+                    limit=80,
+                ),
                 limit=30,
             )
             await self._send_job_list(
@@ -222,7 +244,10 @@ class QATelegramBot:
             return
 
         if cmd == "/export":
-            jobs = self.storage.get_jobs(max_age_days=self.config.max_job_age_days, limit=500)
+            jobs = self._filter_actionable(
+                self.storage.get_jobs(max_age_days=self.config.max_job_age_days, limit=500),
+                limit=500,
+            )
             if not jobs:
                 await self.client_api.send_message(
                     http, chat_id, "No saved jobs yet. Send /run to fetch jobs first."
@@ -265,6 +290,14 @@ class QATelegramBot:
             return
 
         await self.client_api.send_message(http, chat_id, "Unknown command. Send /help to see options.")
+
+    @staticmethod
+    def _filter_actionable(jobs: list[Any], *, limit: int) -> list[Any]:
+        return [
+            j
+            for j in jobs
+            if j.has_hr_contact or bool(select_company_apply_url(j.apply_url, j.source_url))
+        ][:limit]
 
     async def _send_job_list(
         self,

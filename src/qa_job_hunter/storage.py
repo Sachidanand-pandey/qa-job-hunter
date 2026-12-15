@@ -8,6 +8,7 @@ from pathlib import Path
 import sqlite3
 from typing import Any
 
+from qa_job_hunter.contact_extractor import is_company_apply_url, is_job_portal_url
 from qa_job_hunter.filters import is_fresh_job, matches_cities
 from qa_job_hunter.models import (
     JobCategory,
@@ -237,17 +238,28 @@ class JobStorage:
                     merged_emails = _merge_unique(json.loads(matched["hr_emails_json"]), job.hr_emails)
                     merged_phones = _merge_unique(json.loads(matched["hr_phones_json"]), job.hr_phones)
                     merged_name = job.hr_name or matched["hr_name"] or ""
+                    stored_apply = str(matched["apply_url"] or "").strip()
+                    if job.apply_url and is_company_apply_url(job.apply_url) and (
+                        not stored_apply or is_job_portal_url(stored_apply)
+                    ):
+                        merged_apply = job.apply_url
+                    elif stored_apply and is_job_portal_url(stored_apply):
+                        merged_apply = ""
+                    else:
+                        merged_apply = stored_apply or job.apply_url
                     job.is_new = False
                     job.first_seen_at = matched["first_seen_at"]
                     job.last_seen_at = now_iso
                     job.hr_emails = merged_emails
                     job.hr_phones = merged_phones
                     job.hr_name = merged_name
+                    job.apply_url = merged_apply
 
                     conn.execute(
                         """
                         UPDATE jobs
                         SET salary = COALESCE(NULLIF(?, ''), salary),
+                            apply_url = ?,
                             hr_emails_json = ?,
                             hr_phones_json = ?,
                             hr_name = ?,
@@ -257,6 +269,7 @@ class JobStorage:
                         """,
                         (
                             job.salary,
+                            merged_apply,
                             json.dumps(merged_emails),
                             json.dumps(merged_phones),
                             merged_name,
@@ -265,6 +278,7 @@ class JobStorage:
                             matched["dedup_key"],
                         ),
                     )
+                    matched["apply_url"] = merged_apply
                     matched["hr_emails_json"] = json.dumps(merged_emails)
                     matched["hr_phones_json"] = json.dumps(merged_phones)
                     matched["hr_name"] = merged_name

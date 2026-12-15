@@ -14,10 +14,16 @@ from qa_job_hunter.collectors import build_collectors
 from qa_job_hunter.collectors.base import DEFAULT_HEADERS, CollectorResult
 from qa_job_hunter.config import AppConfig, resolve_timezone
 from qa_job_hunter.contact_extractor import (
+    discover_company_origin_by_name,
     extract_company_origin,
     extract_contacts_from_text,
+    extract_direct_apply_url,
     fetch_company_recruiting_contacts,
     fetch_page_contacts,
+    is_company_apply_url,
+    is_job_portal_url,
+    resolve_portal_apply_redirect,
+    select_company_apply_url,
 )
 from qa_job_hunter.filters import evaluate_raw_job, matches_cities
 from qa_job_hunter.models import (
@@ -82,20 +88,63 @@ async def _enrich_missing_contacts(
     listings: list[JobListing],
     max_pages: int,
 ) -> None:
-    targets = [j for j in listings if not j.has_hr_contact and (j.apply_url or j.source_url)][:max_pages]
+    targets = [
+        j
+        for j in listings
+        if (not j.has_hr_contact or is_job_portal_url(j.apply_url)) and (j.apply_url or j.source_url)
+    ][:max_pages]
     if not targets:
         return
     semaphore = asyncio.Semaphore(5)
     company_cache: dict[str, ContactInfo] = {}
     cache_locks: dict[str, asyncio.Lock] = {}
+    name_origin_cache: dict[str, str | None] = {}
+    name_locks: dict[str, asyncio.Lock] = {}
 
     async def enrich_one(job: JobListing) -> None:
+        had_contact = job.has_hr_contact
         url = job.apply_url or job.source_url
+        if is_job_portal_url(job.apply_url):
+            desc_direct = extract_direct_apply_url(job.description, job.source_url, job.company)
+            if desc_direct and is_company_apply_url(desc_direct):
+                job.apply_url = desc_direct
+                url = desc_direct
+
         async with semaphore:
             page_info, raw_html = await fetch_page_contacts(client, url)
 
-        if not page_info.has_direct_contact:
-            origin = extract_company_origin(raw_html or job.description, url)
+        if is_job_portal_url(job.apply_url or url):
+            direct_url = extract_direct_apply_url(raw_html, url, job.company)
+            if not direct_url:
+                async with semaphore:
+                    redir_url, redir_info, redir_html = await resolve_portal_apply_redirect(client, raw_html, url)
+                if redir_url and is_company_apply_url(redir_url):
+                    direct_url = redir_url
+                    page_info.merge(redir_info)
+                    if redir_html:
+                        raw_html = redir_html
+            if direct_url and is_company_apply_url(direct_url):
+                job.apply_url = direct_url
+                if not page_info.has_direct_contact and direct_url != url:
+                    async with semaphore:
+                        direct_info, direct_html = await fetch_page_contacts(client, direct_url)
+                    page_info.merge(direct_info)
+                    if direct_html:
+                        raw_html = direct_html
+
+        if not page_info.has_direct_contact or not select_company_apply_url(job.apply_url):
+            origin = extract_company_origin(raw_html or job.description, job.apply_url or url, job.company)
+            if not origin and not is_generic_company(job.company):
+                comp_key = _normalize_token(job.company)
+                if comp_key:
+                    nlock = name_locks.setdefault(comp_key, asyncio.Lock())
+                    async with nlock:
+                        if comp_key not in name_origin_cache:
+                            async with semaphore:
+                                name_origin_cache[comp_key] = await discover_company_origin_by_name(
+                                    client, job.company
+                                )
+                        origin = name_origin_cache[comp_key]
             if origin:
                 lock = cache_locks.setdefault(origin, asyncio.Lock())
                 async with lock:
@@ -103,6 +152,13 @@ async def _enrich_missing_contacts(
                         async with semaphore:
                             company_cache[origin] = await fetch_company_recruiting_contacts(client, origin)
                     page_info.merge(company_cache[origin])
+
+        if not select_company_apply_url(job.apply_url) and page_info.company_apply_url:
+            if is_company_apply_url(page_info.company_apply_url):
+                job.apply_url = page_info.company_apply_url
+
+        if is_job_portal_url(job.apply_url):
+            job.apply_url = ""
 
         if page_info.emails:
             for email in page_info.emails:
@@ -114,7 +170,7 @@ async def _enrich_missing_contacts(
                     job.hr_phones.append(phone)
         if not job.hr_name and page_info.recruiter_name:
             job.hr_name = page_info.recruiter_name
-        if job.has_hr_contact:
+        if not had_contact and job.has_hr_contact:
             job.score += 25
 
     await asyncio.gather(*(enrich_one(j) for j in targets), return_exceptions=True)
@@ -240,6 +296,11 @@ async def run_pipeline(
                     skills,
                 )
 
+                raw_direct = extract_direct_apply_url(raw.description, raw.source_url or raw.apply_url, raw.company)
+                raw_apply = raw_direct or raw.apply_url or raw.source_url
+                if is_job_portal_url(raw_apply):
+                    raw_apply = ""
+
                 listing = JobListing(
                     dedup_key=key,
                     source=raw.source,
@@ -260,7 +321,7 @@ async def run_pipeline(
                     skills=skills,
                     salary=raw.salary,
                     posted_at=raw.posted_at,
-                    apply_url=raw.apply_url or raw.source_url,
+                    apply_url=raw_apply,
                     source_url=raw.source_url or raw.apply_url,
                     description=desc_text,
                     hr_emails=contacts.emails,
@@ -284,6 +345,11 @@ async def run_pipeline(
             storage.record_run(total_raw, len(matched_list), new_jobs, errors)
 
         report_jobs = matched_list if include_seen_in_report else new_jobs
+        report_jobs = [
+            j
+            for j in report_jobs
+            if j.has_hr_contact or bool(select_company_apply_url(j.apply_url, j.source_url))
+        ]
         if city_filters:
             report_jobs = [
                 j for j in report_jobs if matches_cities(j.location, j.title, city_filters)

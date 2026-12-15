@@ -236,6 +236,41 @@ class TestStorageAndReports(unittest.TestCase):
         self.assertGreater(len(chunks), 3)
         self.assertTrue(all(len(c) <= 2000 for c in chunks))
 
+    def test_reports_never_emit_job_portal_urls_as_apply_links(self) -> None:
+        portal_job = _sample_listing(
+            "portal-1",
+            JobCategory.INDIA,
+            emails=["ta@realcompany.in"],
+            phones=["+919876500001"],
+        )
+        portal_job.apply_url = "https://qajobsindia.com/job/123"
+        portal_job.source_url = "https://remotive.com/remote-jobs/qa/123"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path = Path(tmp) / "portal_omitted.csv"
+            export_csv_report([portal_job], csv_path)
+            csv_text = csv_path.read_text(encoding="utf-8-sig")
+            self.assertNotIn("qajobsindia.com", csv_text)
+            self.assertNotIn("remotive.com", csv_text)
+            self.assertIn("Apply via HR Contact (portal omitted)", csv_text)
+
+        payloads = format_telegram_payloads(
+            [portal_job],
+            profile=CandidateProfile(full_name="Sachidanand Pandey"),
+            total_raw_fetched=5,
+            new_only_count=1,
+        )
+        self.assertTrue(payloads)
+        for p in payloads:
+            self.assertNotIn("qajobsindia.com", p.text)
+            self.assertNotIn("remotive.com", p.text)
+            if p.inline_keyboard:
+                for row in p.inline_keyboard:
+                    for btn in row:
+                        url = str(btn.get("url") or "")
+                        self.assertNotIn("qajobsindia.com", url)
+                        self.assertNotIn("remotive.com", url)
+
 
 if __name__ == "__main__":
     unittest.main()

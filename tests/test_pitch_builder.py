@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from qa_job_hunter.models import JobCategory, JobListing  # noqa: E402
 from qa_job_hunter.pitch_builder import (  # noqa: E402
+    CandidateProfile,
     build_email_content,
     build_gmail_compose_url,
     build_job_inline_keyboard,
@@ -137,6 +138,22 @@ class TestPitchBuilder(unittest.TestCase):
         self.assertEqual(body_manual.count("JIRA"), 1)
         self.assertIn("Immediate Joiner", subj_manual)
         self.assertIn("manual, functional", body_manual)
+
+    def test_inline_keyboard_omits_third_party_portal_apply_button(self) -> None:
+        profile = CandidateProfile(full_name="Sachidanand Pandey")
+        job = _sample_job()
+        job.apply_url = "https://qajobsindia.com/job/qa-automation"
+        job.source_url = "https://remotive.com/remote-jobs/qa/42"
+        rows = build_job_inline_keyboard(job, profile)
+        urls = [str(btn.get("url") or "") for row in rows for btn in row]
+        self.assertTrue(any("mail.google.com" in u for u in urls))
+        self.assertTrue(any("wa.me" in u for u in urls))
+        self.assertFalse(any("qajobsindia.com" in u or "remotive.com" in u for u in urls))
+
+        job.apply_url = "https://company.com/careers/qa-42"
+        rows_direct = build_job_inline_keyboard(job, profile)
+        urls_direct = [str(btn.get("url") or "") for row in rows_direct for btn in row]
+        self.assertIn("https://company.com/careers/qa-42", urls_direct)
 
 
 if __name__ == "__main__":
