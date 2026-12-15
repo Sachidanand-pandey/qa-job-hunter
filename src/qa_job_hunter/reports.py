@@ -70,9 +70,9 @@ def _job_to_row(job: JobListing) -> list[str]:
         job.source,
         select_company_apply_url(job.apply_url, job.source_url)
         or (
-            "Apply via HR Contact (portal omitted)"
+            "Apply via HR Contact above"
             if job.has_hr_contact
-            else "Company site not listed (portal omitted)"
+            else "Company careers link not found"
         ),
         job.first_seen_at,
     ]
@@ -324,19 +324,18 @@ def _format_job_card_html(
     lines.append(f"   📝 <b>Description:</b> {desc_snippet}")
 
     if apply_url:
-        is_hidden = job.source.startswith(
-            ("Greenhouse:", "Lever:", "Ashby:", "Workable:", "SmartRecruiters:", "Recruitee:")
-        ) or job.source == "HN-WhoIsHiring"
-        source_badge = f"{html.escape(job.source)} • Hidden Direct ATS" if is_hidden else html.escape(job.source)
-        lines.append(f'   🔗 <a href="{apply_url}">Apply / View Full Job</a> ({source_badge})')
+        if job.source in {"QAJobsIndia", "QAJobsIndia-Free"}:
+            lines.append(f'   🔗 <a href="{apply_url}">Apply on Company Careers</a> (Verified Company Site)')
+        else:
+            is_hidden = job.source.startswith(
+                ("Greenhouse:", "Lever:", "Ashby:", "Workable:", "SmartRecruiters:", "Recruitee:")
+            ) or job.source == "HN-WhoIsHiring"
+            source_badge = f"{html.escape(job.source)} • Hidden Direct ATS" if is_hidden else html.escape(job.source)
+            lines.append(f'   🔗 <a href="{apply_url}">Apply / View Full Job</a> ({source_badge})')
     elif job.has_hr_contact:
-        lines.append(
-            f"   ✉️ <i>Apply via HR Mail / HR No above ({html.escape(job.source)} portal link omitted)</i>"
-        )
+        lines.append("   ✉️ <i>Apply directly via HR Mail / HR No above</i>")
     else:
-        lines.append(
-            f"   ⚠️ <i>Company site apply link not found ({html.escape(job.source)} portal link omitted)</i>"
-        )
+        lines.append("   ⚠️ <i>Company careers apply link not found</i>")
     return "\n".join(lines)
 
 

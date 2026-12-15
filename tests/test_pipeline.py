@@ -351,6 +351,54 @@ class TestPipelineAndBot(unittest.IsolatedAsyncioTestCase):
             for msg in res.telegram_messages:
                 self.assertNotIn("qajobsindia.com", msg)
 
+    async def test_free_portal_job_with_hr_email_resolves_specific_company_career_job_url(self) -> None:
+        job = JobListing(
+            dedup_key="qaji-free-elastiq",
+            source="QAJobsIndia-Free",
+            external_id="free-1",
+            title="QA Engineer (Python+ Selenium Mandatory)",
+            company="Elastiq",
+            location="Remote, India",
+            country="India",
+            category=JobCategory.REMOTE,
+            work_mode="Remote",
+            visa_sponsored=False,
+            experience_text="2-7 Years",
+            min_exp_years=2.0,
+            max_exp_years=7.0,
+            experience_match="Exact/Overlap (2-7 Years)",
+            apply_url="",
+            source_url="https://qajobsindia.com/daily-qa-jobs/free-qa-jobs-14-december-2026/qa-elastiq/",
+            hr_emails=["careers@elastiq.ai"],
+        )
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            url = str(request.url)
+            if "qajobsindia.com" in url:
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/html"},
+                    text='<a href="https://www.istqb.org/">ISTQB</a><p>Other Job: hr@othercompany.com</p>',
+                )
+            if url == "https://elastiq.ai/careers":
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/html"},
+                    text=(
+                        "<html><head><title>Careers at Elastiq</title></head><body>"
+                        '<a href="/careers/data-engineer-agentic-ai">Data Engineer</a>'
+                        '<a href="/careers/quality-engineer">Engineering 2-4 yrs Quality Engineer</a>'
+                        "</body></html>"
+                    ),
+                )
+            return httpx.Response(404)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            await _enrich_missing_contacts(client, [job], max_pages=5)
+
+        self.assertEqual(job.apply_url, "https://elastiq.ai/careers/quality-engineer")
+        self.assertEqual(job.hr_emails, ["careers@elastiq.ai"])
+
 
 if __name__ == "__main__":
     unittest.main()

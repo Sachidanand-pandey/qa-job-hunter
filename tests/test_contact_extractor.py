@@ -11,10 +11,13 @@ import httpx
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from qa_job_hunter.contact_extractor import (  # noqa: E402
+    company_origin_from_emails,
+    discover_ats_job_url,
     discover_company_origin_by_name,
     extract_company_origin,
     extract_contacts_from_text,
     extract_direct_apply_url,
+    extract_matching_job_url,
     fetch_company_recruiting_contacts,
     is_company_apply_url,
     is_direct_ats_url,
@@ -178,6 +181,70 @@ class TestCompanyContactDiscovery(unittest.IsolatedAsyncioTestCase):
             info = await fetch_company_recruiting_contacts(client, "https://carpl.ai")
             self.assertEqual(info.emails, [])
             self.assertEqual(info.company_apply_url, "https://carpl.ai/careers")
+
+    async def test_blocks_istqb_hijack_matches_exact_job_and_avoids_plain_homepage(self) -> None:
+        qaji_html = (
+            '<a href="https://t.me/dailyjobs2024">Join Telegram</a>'
+            '<a href="https://www.istqb.org/">ISTQB</a>'
+            '<a href="https://qajobsindia.com/view-plans/">Unlock</a>'
+        )
+        self.assertFalse(is_company_apply_url("https://www.istqb.org/"))
+        self.assertIsNone(extract_direct_apply_url(qaji_html, "https://qajobsindia.com/job/qa-1", "CARPL.ai"))
+        self.assertIsNone(extract_company_origin(qaji_html, "https://qajobsindia.com/job/qa-1", "CARPL.ai"))
+        self.assertEqual(company_origin_from_emails(["user@gmail.com", "careers@elastiq.ai"]), "https://elastiq.ai")
+
+        careers_html = (
+            '<html><head><title>Careers at Elastiq</title></head><body>'
+            '<a href="/services/automation-testing">Automation Testing Service</a>'
+            '<a href="/careers/full-stack-developer-generative-ai">Full Stack Developer</a>'
+            '<a href="/careers/quality-engineer">Mid-Level 2-4 years Quality Engineer</a>'
+            "</body></html>"
+        )
+        matched_url = extract_matching_job_url(
+            careers_html, "https://elastiq.ai/careers/", "QA Engineer (Python+ Selenium Mandatory)"
+        )
+        self.assertEqual(matched_url, "https://elastiq.ai/careers/quality-engineer")
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            url = str(request.url)
+            if url == "https://plainco.com/":
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/html"},
+                    text="<html><head><title>PlainCo Home</title></head><body><p>Enterprise consulting services.</p></body></html>",
+                )
+            if url == "https://linkageit.com/":
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/html"},
+                    text='<html><head><title>LinkageIT</title></head><body><a href="https://linkageit.proteammate.com/careers">Career</a></body></html>',
+                )
+            if url == "https://linkageit.proteammate.com/careers":
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/html"},
+                    text="<html><head><title>Careers - LinkageIT</title></head><body><h1>Open Roles</h1></body></html>",
+                )
+            if url == "https://api.smartrecruiters.com/v1/companies/testingxperts/postings":
+                return httpx.Response(
+                    200,
+                    json={
+                        "content": [
+                            {"id": "qa-99", "name": "QA Test Engineer - Gurugram", "company": {"identifier": "TestingXperts"}}
+                        ]
+                    },
+                )
+            return httpx.Response(404)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            plain_info = await fetch_company_recruiting_contacts(client, "https://plainco.com")
+            self.assertIsNone(plain_info.company_apply_url)
+
+            linkage_info = await fetch_company_recruiting_contacts(client, "https://linkageit.com")
+            self.assertEqual(linkage_info.company_apply_url, "https://linkageit.proteammate.com/careers")
+
+            ats_url = await discover_ats_job_url(client, "TestingXperts", "QA Test Engineer - Gurugram")
+            self.assertEqual(ats_url, "https://jobs.smartrecruiters.com/TestingXperts/qa-99")
 
 
 if __name__ == "__main__":

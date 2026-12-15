@@ -252,7 +252,7 @@ class TestStorageAndReports(unittest.TestCase):
             csv_text = csv_path.read_text(encoding="utf-8-sig")
             self.assertNotIn("qajobsindia.com", csv_text)
             self.assertNotIn("remotive.com", csv_text)
-            self.assertIn("Apply via HR Contact (portal omitted)", csv_text)
+            self.assertIn("Apply via HR Contact above", csv_text)
 
         payloads = format_telegram_payloads(
             [portal_job],
